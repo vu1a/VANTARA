@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { PERF_LIMIT, clearPerf, formatReport, incompleteReasonTotals, readPerf, recordPerf, stopwatch, summarize } from './translate-perf.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PERF_LIMIT, clearPerf, formatReport, holdPerf, incompleteReasonTotals, readPerf, recordPerf, stopwatch, summarize } from './translate-perf.js';
 
 const memory = () => {
   const m = new Map();
@@ -198,4 +198,41 @@ it('says what the owner needs from one copy: how long it ran, where the time wen
     'طابورنا إلى Luna 1.30 ث · OpenAI حتى أول فقاعة 0.90 ث · وحتى اكتمال الرد 9.70 ث', 'الصورة النهائية: 2 رُسمت · 2 تُقرأ من طبقتها', 'محاولات رسم فشلت: render:timeout×1',
     'نص لم يقرأه الجهاز وبقي أصله: 2 في صفحات 9', 'عمل الجهاز: كشف وقراءة 5.60 ث · قراءة ثانية 1.50 ث · رسم 1.80 ث', 'الجوال: دافئ (2)', 'صفحة 3: تُقرأ من طبقتها', 'صفحة 9: بقيت بأصلها']) expect(report).toContain(line);
   for (const old of ['RT-DETR', 'أطلس', '/فقاعة', 'fullRes', 'Fast']) expect(report).not.toContain(old);
+});
+
+describe('what the phone itself says about scrolling', () => {
+  const side = (over) => ({ frames: 0, late: 0, fps: 0, movingMs: 0, worstMs: 0, ...over });
+  const at = 1_790_000_000_000;
+  const open = { at, from: 'open', runId: 'r', chapterKey: 'c', pageIndex: 0, pages: 45 };
+  const read = (pageIndex, ms) => ({ at: at + ms + 5_000, from: 'quick', runId: 'r', chapterKey: 'c', pageIndex, regions: 3, bubbles: 3, waitForFinal: 0, firstBubbleMs: 900, allBubblesMs: 1500, readableAt: at + ms, stages: {} });
+
+  it('a screen that power saving holds at 60 is told apart from a translation that drops frames', () => {
+    const saving = formatReport([open], null, { frames: { refreshHz: 60, maxHz: 120, powerSave: true, savedStrokes: 9, strokes: 9, rates: { 60: 9 }, thermal: 1, headroom: 0.62, translating: side({ frames: 1198, late: 4, fps: 59.9, movingMs: 20_000, worstMs: 34 }), quiet: side({ frames: 600, late: 1, fps: 60, movingMs: 10_000, worstMs: 20 }) } });
+    for (const line of ['الشاشة: 60Hz الآن من 120 · توفير الطاقة مفعّل', 'الحرارة خفيف (62% من حد الخنق)', 'تلف والترجمة تعمل: 59.9 إطار/ث · تأخر 0.3% · أطول فجوة 34مث · من 20.0 ث لف', 'تلف بلا ترجمة تعمل: 60 إطار/ث']) expect(saving).toContain(line);
+    const dropping = formatReport([open], null, { frames: { refreshHz: 120, maxHz: 120, powerSave: false, savedStrokes: 2, strokes: 12, rates: { 120: 10, 60: 2 }, translating: side({ frames: 1300, late: 640, fps: 65, movingMs: 20_000, worstMs: 90 }), quiet: side() } });
+    for (const line of ['توفير الطاقة مطفأ (كان مفعّلًا في 2 من 12 لفة)', 'الشاشة وأنت تلف: 120Hz في 10 لفة · 60Hz في 2 لفة', 'تأخر 49.2%', 'تلف بلا ترجمة تعمل: لم يُقس بعد']) expect(dropping).toContain(line);
+  });
+
+  it('says when the whole chapter became readable, and frames of a closed session stay in the log', () => {
+    const report = formatReport([open, read(0, 900), read(44, 23_000), { at: at + 60_000, from: 'frames', runId: 'r', frames: { refreshHz: 120, maxHz: 120, powerSave: false, strokes: 3, rates: {}, translating: side({ frames: 240, late: 0, fps: 120, movingMs: 2_000, worstMs: 9 }), quiet: side() } }]);
+    expect(report).toContain('2 صفحة فيها كلام صارت تُقرأ بالعربي بعد 23.0 ث من الفتح');
+    expect(report).toContain('تلف والترجمة تعمل: 120 إطار/ث');
+    expect(formatReport([open, read(0, 900), read(20, 9_000)])).toContain('(وصل إلى صفحة 21 من 45)');
+  });
+});
+
+describe('the log never takes a frame while you scroll', () => {
+  let writes;
+  beforeEach(() => { vi.useFakeTimers(); writes = 0; const m = new Map(); vi.stubGlobal('localStorage', { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { writes += 1; m.set(k, v); }, removeItem: (k) => void m.delete(k) }); });
+  afterEach(() => { holdPerf(false); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it('waits for the page to stand still, then writes everything once', () => {
+    holdPerf(true);
+    for (let i = 0; i < 20; i++) { recordPerf({ at: i, total: 1 }); vi.advanceTimersByTime(1_000); }
+    expect(writes).toBe(0);
+    holdPerf(false);
+    vi.advanceTimersByTime(3_500);
+    expect(writes).toBe(1);
+    expect(readPerf()).toHaveLength(20);
+  });
 });
