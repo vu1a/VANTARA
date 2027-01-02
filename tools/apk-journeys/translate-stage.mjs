@@ -3,9 +3,11 @@
  * إضافة الترجمة الأصلية (كشف، تحليل، رسم، بقفل حساب واحد وأولوية كالجهاز)، وخادم الترجمة (بث سطرًا سطرًا، أو رد واحد).
  * يُستعمل في الحاسوب (tools/ui-qa/translate-chapter.mjs) وفي محاكي أندرويد (run.mjs): الصفحات والقياس نفسهما.
  * يقيس ما يراه القارئ: متى ظهر أول عربي على كل صفحة، ومتى اكتمل، وكم وقف على صفحة لم تجهز.
+ * `prepared`: صفحة العمل جهّزت الفصل قبل الضغطة كما في التطبيق (`warmChapter`)، و`opened` تُقاس من الضغطة. محرك يحفظ قراءته كالجهاز.
+ * `light`: المسرح نفسه لا يأخذ من خيط الواجهة شيئًا (لا مراقبة كل إطار، ولا رسم صورة نهائية): لقياس الإطارات. `translate: false`: الفصل بلا ترجمة.
  * تُرسل للصفحة كما هي: لا تعتمد على شيء خارجها.
  */
-export async function openTranslatedChapter({ count = 12, bubbles = 7, chapter = null, cut = false, drops = false, chapters = 1, stream = true, work = `journey-tl-${Date.now()}`, mode = null, settings = null, offline = false,
+export async function openTranslatedChapter({ count = 12, bubbles = 7, chapter = null, cut = false, drops = false, chapters = 1, stream = true, work = `journey-tl-${Date.now()}`, mode = null, settings = null, offline = false, light = false, translate = true, prepared = false,
   timing = {} }) {
   const T = { quickMs: 600, analyzeMs: 2200, renderMs: 1300, slice: 250, lunaFirstMs: 2500, lunaRegionMs: 180, imageMs: 60, ...timing };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -83,7 +85,8 @@ export async function openTranslatedChapter({ count = 12, bubbles = 7, chapter =
   const Translation = {
     addListener: async () => ({ remove() {} }), focusPage: async () => ({}), jobProgress: async () => ({}), jobStop: async () => ({}), jobFinished: async () => ({}),
     models: async () => ({ installed: true, version: 'stage', bytes: 0, expectedBytes: 0, files: [] }),
-    quickPage: async ({ path, pageHash }) => { calls.quick += 1; const page = pageOf(path); await compute(0, page.quickMs ?? T.quickMs); return { pageHash, width: page.width, height: page.height, textless: !page.regions.length, regions: page.regions.map(({ whole, ...r }) => r), ...(page.edges ? { edges: page.edges } : {}), thumbnail: 'AAAA', perf: { quickParallel: 1, thermal: state.thermal, stages: { detect: T.quickMs }, counts: {} } }; },
+    motion: async ({ moving }) => { (calls.motion ??= []).push(moving); return {}; },
+    quickPage: async ({ path, pageHash }) => { calls.quick += 1; const page = pageOf(path); await (page.read ??= compute(0, page.quickMs ?? T.quickMs)); return { pageHash, width: page.width, height: page.height, textless: !page.regions.length, regions: page.regions.map(({ whole, ...r }) => r), ...(page.edges ? { edges: page.edges } : {}), thumbnail: 'AAAA', perf: { quickParallel: 1, thermal: state.thermal, stages: { detect: T.quickMs }, counts: {} } }; },
     ...(drops ? { quickEyes: async ({ path, ids, at }) => {
       calls.eyes = (calls.eyes ?? 0) + 1;
       const page = pageOf(path);
@@ -100,7 +103,7 @@ export async function openTranslatedChapter({ count = 12, bubbles = 7, chapter =
       return { changed: true, above: join(up, 'bottom'), below: join(down, 'top'), shared: [down.regions.find((r) => r.shared && up.regions.some((x) => x.id === r.id)).id] };
     },
     analyzePage: async ({ path }) => { calls.analyze += 1; const page = pageOf(path); await compute(3, T.analyzeMs); return { width: page.width, height: page.height, thumbnail: 'AAAA', regions: page.regions, perf: { stages: { detect: T.analyzeMs }, counts: {} } }; },
-    renderPage: async ({ path, regions }) => { calls.render += 1; const page = pageOf(path); (calls.drawn ??= {})[pages.indexOf(page)] = regions.length; await compute(2, T.renderMs); const out = `/stage-final/${calls.render}`; files.set(out, await drawFinal(page, regions)); return { path: out, translated: regions.length, perf: { stages: { inpaint: T.renderMs }, counts: {} } }; },
+    renderPage: async ({ path, regions }) => { calls.render += 1; const page = pageOf(path); (calls.drawn ??= {})[pages.indexOf(page)] = regions.length; await compute(2, T.renderMs); const out = `/stage-final/${calls.render}`; files.set(out, light ? page.src : await drawFinal(page, regions)); return { path: out, translated: regions.length, perf: { stages: { inpaint: T.renderMs }, counts: {} } }; },
   };
   const cap = globalThis.Capacitor;
   const realPlugins = cap?.Plugins ?? {}, realConvert = cap?.convertFileSrc;
@@ -152,7 +155,7 @@ export async function openTranslatedChapter({ count = 12, bubbles = 7, chapter =
   // الترجمة ميزة خادم بمفتاح (capabilities.js): المسرح يقف على خادم فيه المفتاح
   const kept = ['vantara.residency.v1', 'vantara.translate.settings', 'vantara.reader.settings'].map((k) => [k, localStorage.getItem(k)]);
   localStorage.setItem('vantara.residency.v1', JSON.stringify({ mode: 'SERVER_ACCOUNT', serverId: 'ngm-main', accountId: 'journey', updatedAt: Date.now() }));
-  localStorage.setItem('vantara.translate.settings', JSON.stringify({ enabled: true, mode: 'auto', speed: 'smart' }));
+  localStorage.setItem('vantara.translate.settings', JSON.stringify({ enabled: translate, mode: 'auto', speed: 'smart' }));
   localStorage.removeItem('vantara.translate.locked');
   if (mode || settings) localStorage.setItem('vantara.reader.settings', JSON.stringify({ ...(settings ?? {}), ...(mode ? { mode } : {}) }));
   const { openSmartReader } = await import('/v35/reader.js');
@@ -162,6 +165,12 @@ export async function openTranslatedChapter({ count = 12, bubbles = 7, chapter =
   const rows = Array.from({ length: chapters }, (_, i) => ({ number: i + 1, sourceId: 'journey', label: 'J', lang: 'en', chapter: { url: `/${work}#${i + 1}`, name: `Chapter ${i + 1}`, chapter_number: i + 1 } }));
   const sync = { user: { userId: 'journey' }, serverId: 'journey', rows: () => [], enqueue: () => 'op', translation, ...(stream ? { stream: streamCall } : {}) };
 
+  if (prepared) {
+    const { warmChapter } = await import('/v35/reader.js');
+    warmChapter(engine, rows[0], 3, { sync, ref: `ext:${work}` });
+    await wait(prepared);
+    calls.paidBefore = calls.luna;
+  }
   const opened = performance.now();
   const t = () => Math.round(performance.now() - opened);
   const reader = openSmartReader({ sync, engine, mount: (n) => document.body.append(n), exit() {} }, { title: 'رحلة الترجمة', seriesRef: `ext:${work}`, rows, row: rows[0], work: { id: work, _editions: [] } });
@@ -181,12 +190,12 @@ export async function openTranslatedChapter({ count = 12, bubbles = 7, chapter =
   let watching = true;
   const watch = () => {
     seen.forEach((s, i) => { if (s.final != null) return; const r = read(i); if (r.final) { s.final = t(); s.first ??= s.final; s.text ??= s.final; s.all ??= s.final; return; } if (r.shown || !r.need) s.first ??= t(); if (r.shown >= r.need) { s.text ??= t(); if (r.shown >= r.all) s.all ??= t(); } });
-    if (watching) requestAnimationFrame(watch);
+    if (watching && !light) requestAnimationFrame(watch);
   };
   watch();
   const show = (i) => { const f = frames()[i]; if (reader.root.dataset.mode === 'paged') f.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'instant' }); else scroll.scrollTop += f.getBoundingClientRect().top - scroll.getBoundingClientRect().top; };
   const stageApi = {
-    reader, scroll, pages, calls, net: state, seen, t, read, show, frames,
+    reader, scroll, pages, calls, net: state, seen, t, read, show, frames, watch,
     /** قراءة بسرعة طبيعية: على كل صفحة `perPageMs`. `stallMs` = كم بقيت فقاعاتها إنجليزية بعد الوصول إليها، و`artMs` = كم بقي نصها الذي فوق الرسم. */
     async readThrough(perPageMs = 6000, from = 0, to = count) {
       const stops = [];
@@ -198,6 +207,37 @@ export async function openTranslatedChapter({ count = 12, bubbles = 7, chapter =
   };
   globalThis.__tl = stageApi;
   return { count };
+}
+
+/**
+ * عدّاد إطارات اللف في الإضافة الحقيقية (Debug): شيء يتحرك ثانيتين والتطبيق يقول «ألف الآن»، فيعدّ أندرويد إطاراته هو. يرجع ما قاله الجوال، أو
+ * سبب غيابه. لا حكم على السرعة هنا: المحاكي ليس جوالًا.
+ */
+export async function countFrames() {
+  const plugin = globalThis.Capacitor.Plugins.Translation;
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:0;top:40%;width:64px;height:64px;background:#7c5cff;z-index:3000';
+  document.body.append(box);
+  await plugin.motion({ moving: true });
+  const end = performance.now() + 2_000;
+  await new Promise((done) => { const step = (t) => { box.style.transform = `translateX(${Math.round((Math.sin(t / 200) + 1) * 120)}px)`; if (performance.now() < end) requestAnimationFrame(step); else done(); }; requestAnimationFrame(step); });
+  await plugin.motion({ moving: false });
+  await new Promise((r) => setTimeout(r, 300));
+  box.remove();
+  return plugin.frames();
+}
+
+/**
+ * حرارة الجوال من أندرويد نفسه إلى خط الترجمة الحقيقي: `say(status)` يغيّرها على الجهاز (cmd thermalservice)، ودرجة الخط تتبعها صعودًا ونزولًا
+ * بلا صفحة تُقرأ. يرجع [بارد، ساخن، بارد] كما رآها الخط.
+ */
+export async function followHeat(page, say) {
+  const heat = () => page.evaluate(async () => (await import('/lib/runtime-capacity.js')).runtimeCapacity.heat());
+  const until = async (want) => { const end = Date.now() + 15_000; while (Date.now() < end && (await heat()) !== want) await new Promise((r) => setTimeout(r, 200)); return heat(); };
+  await page.evaluate(async () => { (await import('/lib/translate-line.js')).pageLine(); await globalThis.Capacitor.Plugins.Translation.warmUp().catch(() => {}); });
+  const seen = [];
+  try { for (const [status, want] of [[0, 0], [3, 2], [0, 0]]) { await say(status); seen.push(await until(want)); } } finally { await say(null); }
+  return seen;
 }
 
 /** فقاعة يقطعها الحد بين أول صفحتين: عربيها في الصورتين، ونصفاه يلتقيان على الحد، ولم تُسأل صفحة مرتين. */
@@ -235,6 +275,10 @@ export async function translateJourney(page, { shot = async () => {}, press = nu
   if (!swap.done || swap.layer || !swap.decoded || swap.tall < 200) throw new Error('الصورة النهائية لم تحل محل الفقاعات: ' + JSON.stringify(swap));
   const next = await page.evaluate(async () => { const s = globalThis.__tl; const stops = await s.readThrough(1500, 1, 6); s.close(); return stops; });
   if (next.some((x) => x.stallMs > 0)) throw new Error('وصل القارئ لصفحة لم تجهز: ' + JSON.stringify(next));
+  // جهّزته صفحة العمل قبل الضغطة: قُرئت صفحته على الجهاز وبلا أي سؤال مدفوع، فلا يبقى بعدها إلا Luna
+  await page.evaluate(openTranslatedChapter, { count: 6, work: `${work}-ready`, prepared: 2500, timing: { ...timing, quickMs: 900 } });
+  const ready = await page.evaluate(async () => { const s = globalThis.__tl; await s.until((x) => x.seen[0].first != null, 30_000); const out = { first: s.seen[0].first, paidBefore: s.calls.paidBefore }; s.close(); return out; });
+  if (ready.paidBefore !== 0 || ready.first === null) throw new Error('التجهيز دفع لفصل لم يُفتح، أو لم يظهر عربيه: ' + JSON.stringify(ready));
   // العودة: الخادم مقطوع والمحرك لا يُسأل
   await page.evaluate(openTranslatedChapter, { count: 10, work, timing, offline: true });
   const back = await page.evaluate(async () => { const s = globalThis.__tl; const done = await s.until((x) => x.seen.every((p) => p.text != null), 20_000); const out = { done, ready: s.seen.filter((p) => p.text != null).length, at: Math.max(...s.seen.map((p) => p.text ?? Infinity)), luna: s.calls.luna, quick: s.calls.quick }; s.close(); return out; });
@@ -264,7 +308,7 @@ export async function translateJourney(page, { shot = async () => {}, press = nu
   await shot('translate-cut');
   await page.evaluate(() => globalThis.__tl.close());
   if (!cut.ready || !cut.both || cut.apart > 1.5 || cut.halves || cut.asked !== 3) throw new Error('فقاعة على حد صورتين لم تُكتب جملة واحدة عليهما: ' + JSON.stringify(cut));
-  return { first: first.at, chapterTextMs: chapter.last, finalMs: swap.done, back, cut, left, touch };
+  return { first: first.at, chapterTextMs: chapter.last, finalMs: swap.done, ready, back, cut, left, touch };
 }
 
 /** بلا أي لمسة: الصورة تُرسم بما وصل ولا تنتظر، ثم يُضاف ما فات فوقها: كل ما كشفه الجهاز صار عربيًا. */

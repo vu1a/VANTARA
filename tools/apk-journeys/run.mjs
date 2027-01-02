@@ -32,7 +32,7 @@ import { closeEnglish, mountEnglish, readEnglish } from './english-stage.mjs';
 import { switchTenTimes } from './switch-stage.mjs';
 import { judgeReport, reportFromSettings, reportToServer } from './report-stage.mjs';
 import { endReturn, returnAfterAbsence } from './latest-stage.mjs';
-import { pasteWrongKey, translateJourney } from './translate-stage.mjs';
+import { countFrames, followHeat, pasteWrongKey, translateJourney } from './translate-stage.mjs';
 import { closeServerStage, mountEmptyServers, mountMembers, readButtons, runEntryFaces } from './server-stage.mjs';
 import { mountReturn, readWelcomeWall, runChooser } from './entry-stage.mjs';
 import { SET_JOURNEY, arrangeHome, closeSetOrder, forgetArranged, leaveLook, mountPicks, mountSetOrder, openLook, openRights, pickLook, placeSet, placeTile, readArranged, readPick, readSetOrder, seeSet, seeTile } from './settings-stage.mjs';
@@ -1421,6 +1421,23 @@ await journey('ترجمة فصل (30 ديسمبر): يُقرأ بالعربي ف
   const dpr = await page.evaluate(() => devicePixelRatio);
   const press = (x, y, ms) => device.shell(`input swipe ${Math.round(x * dpr)} ${Math.round(y * dpr)} ${Math.round(x * dpr)} ${Math.round(y * dpr)} ${ms}`);
   return translateJourney(page, { press, shot: (name) => page.screenshot({ path: join(OUT, `${name}.png`) }).catch(() => {}) });
+});
+
+await journey('إطارات اللف (2 يناير): الجوال نفسه يعدّ ما عرضه وأنت تلف، ويقول معدل شاشته وهل يقيّدها توفير الطاقة', async () => {
+  const page = await appPage(device, PKG, 60_000);
+  await page.waitForFunction(() => document.readyState === 'complete' && globalThis.Capacitor?.Plugins?.Translation, null, { timeout: 45_000 });
+  const out = await page.evaluate(countFrames);
+  const seen = (out.quiet?.frames ?? 0) + (out.translating?.frames ?? 0);
+  if (!(out.refreshHz >= 30) || typeof out.powerSave !== 'boolean' || !(out.strokes >= 1) || seen < 10) throw new Error('عدّاد الإطارات: ' + JSON.stringify(out));
+  return out;
+});
+
+await journey('حرارة الجوال (2 يناير): يقول أندرويد إنه سخن فتتمهل الترجمة، ويبرد فتعود، ولو لم تكن تقرأ صفحة', async () => {
+  const page = await appPage(device, PKG, 60_000);
+  await page.waitForFunction(() => document.readyState === 'complete' && globalThis.Capacitor?.Plugins?.Translation, null, { timeout: 45_000 });
+  const seen = await followHeat(page, (status) => device.shell(`cmd thermalservice ${status === null ? 'reset' : `override-status ${status}`}`));
+  if (seen.join() !== '0,2,0') throw new Error('الحرارة لم تصل إلى خط الترجمة: ' + seen.join());
+  return { seen };
 });
 
 await journey('خطوط الذروة (31 ديسمبر): لكل لحظة خطها ولونها من الحزمة نفسها، والصراخ العادي نظيف، والكلمة المتكررة لا تتمزّق بالشكل نفسه', async () => {
