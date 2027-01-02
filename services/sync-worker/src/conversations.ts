@@ -12,13 +12,21 @@ import { MAX_MEDIA_BYTES, MAX_MEDIA_BYTES_PER_USER, isMediaHash } from '@vantara
 import type { D1PreparedStatement, Env } from './types.ts';
 
 export const MAX_GROUPS = 50;
+
+/** بانر المجموعة وضبط من يعدّلها، لمجموعات المحادثات ولمجموعة الخادم معًا. `bannerKey: null` يعيد صورة آخر عمل. `null` = طلب غير صالح. */
+export function groupLook(p: Record<string, unknown>): { banner?: string | null; editBy?: 'all' | 'owner'; any: boolean } | null {
+  const out: { banner?: string | null; editBy?: 'all' | 'owner'; any: boolean } = { any: false };
+  if ('bannerKey' in p) { const key = p['bannerKey']; if (key !== null && !isMediaHash(key as string)) return null; out.banner = key as string | null; out.any = true; }
+  if ('editBy' in p) { const who = p['editBy']; if (who !== 'all' && who !== 'owner') return null; out.editBy = who; out.any = true; }
+  return out;
+}
 export const PAIR_VAULT_MS = 10 * 60_000;
 const MAX_BOX = 24_000;
 const MAX_SEALED_KEY = 16_000;
 const UNATTACHED_MEDIA_MS = 86_400_000;
 
 export const CONVERSATION_TABLES = [
-  ['conversations', 'id, kind, name, about, avatar_key, created_at, members_rev, rev'],
+  ['conversations', 'id, kind, name, about, avatar_key, banner_key, edit_by, created_at, members_rev, rev'],
   ['conversation_members', 'conv_id, user_id, role, joined_at, left_at, rev'],
   ['conversation_messages', 'id, conv_id, sender_id, kind, box, media_id, created_at, deleted, born_rev, rev'],
   ['conversation_keys', 'conv_id, key_id, by_user, sealed, rev'],
@@ -182,10 +190,13 @@ export function conversationStatements(op: { opId: string; kind: string; payload
       const conv = convId(p['convId']);
       const name = text(p['name'], 40);
       const avatar = p['avatarKey'] ?? null;
-      if (!conv || (avatar !== null && !isMediaHash(avatar as string)) || (!name && !avatar)) return null;
+      const look = groupLook(p);
+      if (!conv || (avatar !== null && !isMediaHash(avatar as string)) || !look || (!name && !avatar && !look.any)) return null;
+      const member = (owner: boolean) => `EXISTS (SELECT 1 FROM conversation_members m WHERE m.conv_id = conversations.id AND m.user_id = ? AND m.left_at IS NULL AND (m.role = 'owner'${owner ? '' : " OR conversations.edit_by = 'all'"}))`;
       return [
-        run(`UPDATE conversations SET name = COALESCE(?, name), avatar_key = COALESCE(?, avatar_key), rev = ?
-              WHERE id = ? AND kind = 'group' AND EXISTS (SELECT 1 FROM conversation_members m WHERE m.conv_id = conversations.id AND m.user_id = ? AND m.role = 'owner' AND m.left_at IS NULL)`, name, avatar, rev, conv, userId),
+        ...(name || avatar || look.banner !== undefined ? [run(`UPDATE conversations SET name = COALESCE(?, name), avatar_key = COALESCE(?, avatar_key), banner_key = CASE WHEN ? THEN ? ELSE banner_key END, rev = ?
+              WHERE id = ? AND kind = 'group' AND ${member(false)}`, name, avatar, look.banner === undefined ? 0 : 1, look.banner ?? null, rev, conv, userId)] : []),
+        ...(look.editBy ? [run(`UPDATE conversations SET edit_by = ?, rev = ? WHERE id = ? AND kind = 'group' AND ${member(true)}`, look.editBy, rev, conv, userId)] : []),
       ];
     }
 

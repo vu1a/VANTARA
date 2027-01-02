@@ -41,6 +41,8 @@ it('خادم قائم: كل ما كان عند أعضائه يبقى لهم كم
   const before = await tables(db);
   db.exec(readFileSync(join(DIR, NEW), 'utf8'));
   expect(await tables(db)).toEqual(before);
+  for (const f of readdirSync(DIR).filter((x) => x.endsWith('.sql') && x > NEW).sort()) db.exec(readFileSync(join(DIR, f), 'utf8')); // وما جاء بعدها
+  expect(await tables(db)).toEqual(before);
 
   const t = client(env);
   const made = await createAccount(env, Date.now(), { username: 'late', displayName: 'late' });

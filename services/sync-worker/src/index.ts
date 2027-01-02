@@ -71,7 +71,7 @@ import type { CollectionRow, WorkDescriptor } from '@vantara/domain';
 import type { D1PreparedStatement, Env, ExecutionContext } from './types.ts';
 import { ifMissing, unavailableResponse } from './db-errors.ts';
 import { ownerOpsAwaitingPassword } from './owner-proof.ts';
-import { CONVERSATION_TABLES, conversationRoute, conversationScope, conversationStatements, unsettledMessages } from './conversations.ts';
+import { CONVERSATION_TABLES, conversationRoute, conversationScope, conversationStatements, groupLook, unsettledMessages } from './conversations.ts';
 import { bearerFrom, verifyToken } from './session.ts';
 import { forgetNotifyDevice, markNotifySeen, notifyOwner, pendingNotifications, registerNotifyDevice } from './notify-device.ts';
 
@@ -344,7 +344,7 @@ const majlisViewerValues = (kind: 'msg' | 'frame' | 'rec' | 'activity', userId: 
  * ما يدعمه هذا الخادم من عمليات أُضيفت بعد عملاء قائمين. العميل لا يرسل عملية جديدة حتى يراها هنا: خادم أقدم
  * كان سيعزلها («not_settled») فتضيع، والعميل يبقى على سلوكه المحلي حتى يُحدَّث الخادم.
  */
-const SYNC_FEATURES = ['position.set', 'report.send', 'private-sections', 'majlis-image', 'conversations'] as const;
+const SYNC_FEATURES = ['position.set', 'report.send', 'private-sections', 'majlis-image', 'conversations', 'group-look'] as const;
 
 /** جداول سجل الفروقات وأعمدتها. الحضور غائب بقصد: لا يلمس rev. */
 const DELTA_TABLES = [
@@ -389,7 +389,7 @@ const DELTA_TABLES = [
   // المجلس محادثة: الرسائل لكل الأعضاء، و«إخفاء لدي» لصاحبه
   ['majlis_messages', 'id, sender_id, kind, body, reply_to, ref, media_key, meta_json, created_at, deleted, deleted_by, rev'],
   ['majlis_hidden', 'user_id, target, hidden_at, rev'],
-  ['majlis_meta', 'id, name, avatar_key, updated_by, updated_at, rev'],
+  ['majlis_meta', 'id, name, avatar_key, banner_key, edit_by, updated_by, updated_at, rev'],
   ['majlis_reads', 'user_id, read_at, rev'],
   ['majlis_message_receipts', 'message_id, user_id, seen_at, rev'],
   // بطاقة دعوة Together: للمضيف ومن دُعي فقط
@@ -2314,28 +2314,38 @@ export function statementsFor(
       ];
     }
 
-    /** اسم المجلس وصورته: المالك وحده (الشارة من الخادم). */
+    /**
+     * اسم مجموعة الخادم وصورتها وبانرها: كل عضو، إلا إن قصرها المالك عليه (`edit_by`). والضبط نفسه للمالك وحده.
+     * خادم بلا `server_profile` يقرأ هويته من هذا الصف (readServerIdentity): فيه يبقى التعديل للمالك، فلا يسمّي عضوٌ الخادم نفسه.
+     */
     case 'majlis.meta': {
       const name = typeof p['name'] === 'string' ? p['name'].trim().slice(0, 40) : null;
       const avatarKey = asString(p['avatarKey'], 64);
-      if (avatarKey && !isMediaHash(avatarKey)) return null;
-      if (!name && !avatarKey) return null;
+      const look = groupLook(p);
+      if ((avatarKey && !isMediaHash(avatarKey)) || !look) return null;
+      if (!name && !avatarKey && !look.any) return null;
+      const OWNER = ownerSql(ctx);
+      const may = `(${OWNER} OR (EXISTS (SELECT 1 FROM majlis_meta WHERE id = 'main' AND edit_by = 'all') AND EXISTS (SELECT 1 FROM server_profile WHERE id = 1)
+                     AND EXISTS (SELECT 1 FROM accounts WHERE user_id = ?)))`;
+      const edits = name || avatarKey || look.banner !== undefined;
       return [
-        db
+        ...(edits ? [db
           .prepare(
-            `INSERT INTO majlis_meta (id, name, avatar_key, updated_by, updated_at, rev)
-             SELECT 'main', ?, ?, ?, ?, ?
-              WHERE ${ownerSql(ctx)}
+            `INSERT INTO majlis_meta (id, name, avatar_key, banner_key, updated_by, updated_at, rev)
+             SELECT 'main', ?, ?, ?, ?, ?, ?
+              WHERE ${may}
              ON CONFLICT (id) DO UPDATE SET
                name = COALESCE(excluded.name, majlis_meta.name),
                avatar_key = COALESCE(excluded.avatar_key, majlis_meta.avatar_key),
+               banner_key = CASE WHEN ? THEN excluded.banner_key ELSE majlis_meta.banner_key END,
                updated_by = excluded.updated_by, updated_at = excluded.updated_at, rev = excluded.rev`,
           )
-          .bind(name, avatarKey, userId, now, rev, userId),
+          .bind(name, avatarKey, look.banner ?? null, userId, now, rev, userId, userId, look.banner === undefined ? 0 : 1)] : []),
+        ...(look.editBy ? [db.prepare(`UPDATE majlis_meta SET edit_by = ?, rev = ? WHERE id = 'main' AND ${OWNER}`).bind(look.editBy, rev, userId)] : []),
         db
           .prepare(
             `UPDATE server_bootstrap SET info_rev = info_rev + 1
-              WHERE id = 1 AND ${ownerSql(ctx)}`,
+              WHERE id = 1 AND ${OWNER}`,
           )
           .bind(userId),
       ];

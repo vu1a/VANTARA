@@ -279,9 +279,10 @@ describe('المجموعة', () => {
     expect(await fresh.read(conv)).toEqual(['<join>', 'رجعت']);
   });
 
-  it('المشرف وحده يعدّلها، وإن خرج يستلمها أقدم من فيها، وآخر من يخرج لا يترك محتواها', async () => {
+  it('حين يقصرها المشرف عليه فهو وحده من يعدّلها، وإن خرج يستلمها أقدم من فيها، وآخر من يخرج لا يترك محتواها', async () => {
     const w = await world();
     const conv = await group(w);
+    await w.sara.ops(['conv.update', { convId: conv, editBy: 'owner' }]); // الأصل الآن أن يعدّلها أي عضو فيها (المالك، 2 يناير 2027: group-look)
     await w.noura.ops(['conv.update', { convId: conv, name: 'مسروقة' }]);
     await w.owner.ops(['conv.update', { convId: conv, name: 'مسروقة' }]);
     expect(w.db.prepare('SELECT name FROM conversations WHERE id = ?').get(conv)).toEqual({ name: 'سهرة الخميس' });
