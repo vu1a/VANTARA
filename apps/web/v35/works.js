@@ -26,7 +26,7 @@ import { outcomeOf, reportSource } from '../lib/source-report.js';
 import { isSourceChallenge } from '../lib/source-verification.js';
 import { readKv, readWork, writeKv, writeWork } from '../lib/chapter-store.js';
 import { noteListed, topChapters } from '../lib/update-engine.js';
-import { adultManga, adultSource, blockKey, ecchiManga, isBlockedKey } from '../lib/adult-filter.js';
+import { CLEAN_RULES, adultManga, adultSource, blockKey, ecchiManga, isBlockedKey } from '../lib/adult-filter.js';
 import { ARABIC, FOREIGN, buildsLibrary, enrichOnly, noteSourceTiers, searchable, tierOf } from '../lib/source-policy.js';
 import { needsVerdict, noteVerdicts, workVerdict } from '../lib/manga-verdict.js';
 import { fetchMangaDexNames, fetchMangaMatches } from '../lib/manga-meta.js';
@@ -811,19 +811,25 @@ export function surfaceAllows(work, { search = false, query = '' } = {}) {
   if (!editions.some((e) => searchable(e.sourceId))) return false;
   if (editions.some((e) => buildsLibrary(e.sourceId))) return true;
   const page = vouched.get(work.key);
-  if (page === 'dirty') return false;
+  if (page === 'dirty' || verdict === 'shared') return false;
   return verdict === 'clean' || page === 'clean' || (page === 'silent' && named(work, query));
 }
 const officialVerdict = (work) => workVerdict((work.editions ?? []).map((e) => e.manga?.title).filter(Boolean));
-/** مفتاح العمل ⇐ ما تقوله صفحته في مصدره: `clean` | `dirty` | `silent` (بلا تصنيفات). للجلسة. */
-const vouched = new Map();
+/** مفتاح العمل ⇐ ما تقوله صفحته في مصدره: `clean` | `dirty` | `silent` (بلا تصنيفات). يُحفظ شهرًا: كان كل بحث بعد فتح التطبيق يعيد قراءة الصفحات نفسها. */
+const PAGES_KEY = 'vantara.manga.pages.v1', PAGE_AGE = 30 * 86_400_000;
+const pages = (() => { try { const kept = JSON.parse(globalThis.localStorage?.getItem(PAGES_KEY) ?? 'null'); return new Map(kept?.rules === CLEAN_RULES ? Object.entries(kept.list) : []); } catch { return new Map(); } })();
+const vouched = {
+  get: (key, now = Date.now()) => { const e = pages.get(key); return e && now - e.at < PAGE_AGE ? e.v : undefined; },
+  has: (key) => vouched.get(key) !== undefined,
+  set(key, v) { pages.delete(key); pages.set(key, { v, at: Date.now() }); try { globalThis.localStorage?.setItem(PAGES_KEY, JSON.stringify({ rules: CLEAN_RULES, list: Object.fromEntries([...pages].slice(-800)) })); } catch { /* للجلسة */ } },
+};
 const named = (work, query) => { const s = searchScore(work, query); return s >= 3 || (s === 2 && normalizeTitle(query).split(' ').length > 1); };
 /** ما يقول نوع العمل أو حالته لا محتواه: صفحة لا تحمل غيره بلا تصنيفات. */
 const NOT_A_GENRE = /^(?:manga|manhwa|manhua|webtoons?|comics?|web ?comic|ongoing|completed?|hiatus|full colou?r|long strip|korean|chinese|japanese|english)$/i;
 const describes = (manga) => [manga?.genre ?? manga?.genres ?? []].flat().flatMap((g) => String(g).split(',')).map((g) => g.trim()).some((g) => g && !NOT_A_GENRE.test(g));
 /** أعمال إنجليزية لا يعرفها AniList: تُقرأ صفحة كل واحد في مصدره، أربعًا معًا، والأقرب لما كُتب أولًا. `onEach` بعد كل صفحة. */
 export async function vouch(works, query, { limit = 12, onEach = () => {} } = {}) {
-  const ask = works.filter((w) => foreignOnly(w) && !vouched.has(w.key) && !['clean', 'ecchi', 'adult'].includes(officialVerdict(w)))
+  const ask = works.filter((w) => foreignOnly(w) && !vouched.has(w.key) && !['clean', 'ecchi', 'adult', 'shared'].includes(officialVerdict(w)))
     .map((w) => [searchScore(w, query), w]).sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, w]) => w);
   let next = 0;
   const reader = async () => {
@@ -844,6 +850,9 @@ export async function vouch(works, query, { limit = 12, onEach = () => {} } = {}
  * يملكها إلا مصدر مختلط تُفتح بفصوله (بلاغه، 2 يناير 2027). ما حُفظ من نسخه يبقى، ويعود حين يُعرف للعمل مصدر آمن.
  */
 const backed = (editions) => (editions.some((e) => searchable(e.sourceId)) ? editions : editions.filter((e) => !enrichOnly(e.sourceId)));
+let keeps = () => false;
+/** القشرة تعرف ما في مكتبته وسجل قراءته. */
+export const keepWorks = (fn) => { keeps = typeof fn === 'function' ? fn : () => false; };
 const foreignOnly = (work) => !(work?.editions ?? []).some((e) => buildsLibrary(e.sourceId));
 
 /**
@@ -865,7 +874,7 @@ const PAGE_WAIT_MS = 1500;
  */
 export async function cleanListing(sourceId, items, late = () => {}, { waitMs = PAGE_WAIT_MS, fetchMatches = fetchMangaMatches } = {}) {
   const arabic = (await mangaSourceTier(sourceId)) === ARABIC, keyOf = (w) => normalizeTitle(w?.title ?? w?.name);
-  const dirty = (w) => { const v = arabic ? null : workVerdict([w?.title ?? w?.name].filter(Boolean)); return isBlockedKey(keyOf(w)) || v === 'adult' || v === 'ecchi' || (!arabic && ecchiManga(w)); };
+  const dirty = (w) => { const v = workVerdict([w?.title ?? w?.name].filter(Boolean)); return isBlockedKey(keyOf(w)) || v === 'adult' || v === 'ecchi' || (!arabic && v === 'shared') || (!arabic && ecchiManga(w)); };
   if (arabic) return items.filter((w) => !dirty(w));
   const works = items.filter((w) => keyOf(w)).map((w) => ({ key: keyOf(w), editions: [{ sourceId, manga: { title: w.title ?? w.name } }] }));
   const asked = verifyForeignWorks(works, { fetchMatches }).catch(() => {});
@@ -950,7 +959,9 @@ function learnWestern(key) {
 /** عملٌ لا نعرضه في القوائم: أي نسخة منه غربية، أو كشفته تفاصيله قبل. */
 export const isWestern = (work) => learnedWestern.has(work?.key) || (work?.editions ?? []).some((e) => isWesternManga(e.manga));
 /** محتوى للكبار (هنتاي، BL/GL…): لا يظهر في أي قائمة، حتى في البحث. انظر adult-filter.js. */
-export const isAdult = (work) => isBlockedKey(work?.key) || (work?.keys ?? []).some(isBlockedKey) || (work?.editions ?? []).some((e) => adultManga(e.manga));
+/** بطاقة V35 أو عمل الفهرس: كانت البطاقة تُمرَّر من البنر و«يقرأها أصدقاؤك» فلا يُقرأ منها مفتاح، والجواب دائمًا «لا». */
+export const isAdult = (item) => adultWork(item?._work ?? item);
+const adultWork = (work) => isBlockedKey(work?.key) || (work?.keys ?? []).some(isBlockedKey) || (work?.editions ?? []).some((e) => adultManga(e.manga));
 
 /**
  * صفحة من كل المصادر معًا، مدموجة أعمالًا.
@@ -1742,7 +1753,8 @@ export async function loadWork(v35work, { onUpdate = () => {}, onStored = () => 
   let held = false;
   let settledOnce = false;
   let holdTimer = null;
-  const offered = () => (pinnedSource ? editions : backed(editions));
+  // ما أضافه إلى مكتبته أو بدأ قراءته يبقى يُفتح بمصدره ولو كان مختلطًا وحده: القاعدة لما يُعرض عليه، لا لما عنده
+  const offered = () => (pinnedSource || keeps(v35work) ? editions : backed(editions));
   const emit = (settled = false) => {
     if ((held && !settled) || (settledOnce && !settled)) return last;
     if (settled) settledOnce = true;

@@ -118,7 +118,7 @@ export function createSearchPage(ctx) {
     // فصول». وبلا مصادر مركّبة: كما كان
     let alone = Boolean(ctx.sourceManga);
     const joined = () => (own?.length ? rankResults(q0, withSources(listed ?? [], own)) : own && listed === null ? [] : listed);
-    const manga = () => (!alone ? joined() : own ? (joined() ?? own).filter((x) => x.work) : undefined);
+    const manga = () => (!alone ? joined()?.filter((x) => !x.unjudged || x.work) ?? joined() : own ? (joined() ?? own).filter((x) => x.work) : undefined);
     const put = (w, list) => {
       if (!live() || (list === null && groups[w]?.length && quiet)) return;
       if (w === 'manga') listed = list;
@@ -133,7 +133,8 @@ export function createSearchPage(ctx) {
     if (ctx.sourceManga) void ctx.sourceManga(q0, () => mine === seekSeq, fromSources).then((list) => { if (!list && live()) { alone = false; groups.manga = manga(); paintResults(); } fromSources(list, true); }).then(() => live() && join()).catch(() => {});
     if (!quiet) saying = setTimeout(() => { if (!live()) return; for (const w of Object.keys(groups)) groups[w] ??= null; paintResults(); }, SAY_MS);
     await searchAll(q0, { onWorld: put, signal, loose: ctx.looseAnime });
-    if (live()) { clearTimeout(saying); join(); }
+    // مصدر معلّق بعد أن رد AniList: المهلة تبقى حتى تُقال النتيجة، لا حتى ينقطع المصدر (20 ثانية)
+    if (live()) { if (!Object.values(groups).includes(undefined)) clearTimeout(saying); join(); }
     if (live() && quiet < 2 && Object.values(groups).includes(null)) later = setTimeout(() => { if (live() && ctx.currentPage() === 'search') void seek({ quiet: quiet + 1 }); }, 7000);
   }
   /**

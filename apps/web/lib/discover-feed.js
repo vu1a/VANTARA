@@ -403,9 +403,10 @@ export async function searchAll(q, { onWorld = () => {}, signal, loose = null, c
     onWorld('anime', rankResults(q, anime));
     onWorld('manga', rankResults(q, media(d.m, { search: true })));
   }).catch(async () => {
-    // رفض AniList ليس انقطاعًا: فهرس ثانٍ يرد مكانه، و«تعذّر» حين يفشل الاثنان
+    // رفض AniList ليس انقطاعًا: فهرس ثانٍ يرد مكانه، و«تعذّر» حين يفشل الاثنان. وهو لا يقول إن العمل BL أو GL («Citrus» عنده رومانسية ودراما)،
+    // فمانجاه لا تُعرض إلا بنسخة عند مصدر (`unjudged`)
     const d = signal?.aborted ? null : await second(q, { signal }).catch(() => null);
-    for (const [w, page] of [['anime', d?.a], ['manga', d?.m]]) onWorld(w, page ? rankResults(q, media(page, { search: true })) : null);
+    for (const [w, page] of [['anime', d?.a], ['manga', d?.m]]) onWorld(w, page ? rankResults(q, media(page, { search: true }).map((x) => (w === 'manga' ? { ...x, unjudged: true } : x))) : null);
   });
   const cine = cinema(q, { strict: true }).then((l) => onWorld('cinema', rankResults(q, unique(l.map(fromCinema).filter(Boolean)).slice(0, 24))), () => onWorld('cinema', null));
   await Promise.all([ani, cine]);

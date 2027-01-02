@@ -23,7 +23,8 @@ describe('«اكتشف»: بيانات العالم', () => {
     const tagged = (name, rank) => am(1, { type: 'MANGA', genres: ['Drama'], tags: [{ name, rank }] });
     for (const search of [false, true]) expect([["Boys' Love", 90], ['Yuri', 98], ['Yuri', 60], ["Boys' Love", 40]].map(([n, r]) => Boolean(fromAnilist(tagged(n, r), { search })))).toEqual([false, false, true, true]);
     const verdict = (name, rank) => mangaContentVerdict('Given', [{ format: 'MANGA', title: { english: 'Given' }, genres: ['Drama'], tags: [{ name, rank }] }]);
-    expect([verdict("Boys' Love", 91), verdict('Yuri', 37)]).toEqual(['adult', 'clean']);
+    // حكم عرض لا «للكبار» (display-rules.test.js): «للكبار» كان يُحجب بمفتاحه للأبد، فيختفي العمل من مكتبة صاحبه
+    expect([verdict("Boys' Love", 91), verdict('Yuri', 37)]).toEqual(['ecchi', 'clean']);
   });
   it('كل سؤال لـAniList عن مانجا يطلب ما يُحكم به عليها', () => {
     for (const f of ['manga-meta.js', 'discover-feed.js', '../v35/shell/work-gallery.js']) {

@@ -150,3 +150,43 @@ export async function searchJourney({ page, shot = async () => {} }) {
     return { worn: same[0], cards, typed, open: { rows: open.rows, cta: open.cta } };
   } finally { await page.evaluate(clearCatalogue); }
 }
+
+/**
+ * ما في مكتبته لا يخفيه حكم (مراجعة 2 يناير 2027: حدّ وسوم أخفى Cardcaptor Sakura وBocchi the Rock! من مكتبة صاحبها). يفتح عملًا من البحث ويضيفه، ثم يقول AniList إنه BL، ثم
+ * تُفتح المكتبة وتُرسم بطاقته: تُرى وتُلمس.
+ */
+export function loveVerdict() {
+  const before = globalThis.fetch, name = 'Lantern of the Drowned Tower Road';
+  globalThis.fetch = async (url, init) => {
+    if (!/graphql\.anilist\.co/.test(String(url))) return before(url, init);
+    const asked = JSON.parse(init?.body ?? '{}').variables ?? {}, data = {};
+    for (const [k, v] of Object.entries(asked)) if (/^q\d+$/.test(k)) data[`p${k.slice(1)}`] = { media: String(v).toLowerCase() === name.toLowerCase() ? [{ id: 990777, format: 'MANGA', title: { english: name, romaji: name, native: null }, synonyms: [], averageScore: 84, isAdult: false, genres: ['Drama', 'Romance'], tags: [{ name: "Boys' Love", rank: 91 }], coverImage: null, bannerImage: null, relations: { edges: [] } }] : [] };
+    globalThis.__loveAsked = true;
+    return new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+}
+export function readLibraryCard(title) {
+  const n = [...document.querySelectorAll('#libraryGrid .work-card')].find((x) => x.textContent.includes(title)); if (!n) return { found: false };
+  n.scrollIntoView({ block: 'center' }); const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 3);
+  return { found: true, seen: getComputedStyle(n).visibility === 'visible' && !n.inert && Boolean(hit && n.contains(hit)), asked: globalThis.__loveAsked === true, keys: localStorage.getItem('vantara.manga.adult.v1') };
+}
+export async function libraryKeepsJourney({ page, shot = async () => {} }) {
+  const name = 'Lantern of the Drowned', found = (n) => [...document.querySelectorAll('#search.active .dw-results .dw-best-b, #search.active .dw-results .dw-po')].some((x) => x.textContent.includes(n));
+  await page.evaluate(plantCatalogue);
+  try {
+    // AniList يرد من البداية: رفض واحد (429) يوقف أسئلته دقيقة
+    await page.evaluate(anilistKnows); await page.evaluate(searchFor, 'tower'); await page.waitForFunction(found, 'Lantern', { timeout: 25_000 });
+    await page.evaluate(loveVerdict);
+    await page.evaluate(() => [...document.querySelectorAll('#search.active .dw-results .dw-best-b, #search.active .dw-results .dw-po')].find((n) => n.textContent.includes('Lantern')).click());
+    await page.waitForFunction(() => document.querySelector('#detail.active #libraryBtn'), null, { timeout: 15_000 });
+    await page.evaluate(() => document.querySelector('#detail.active #libraryBtn').click()); await page.waitForTimeout(700);
+    await page.evaluate(() => { document.querySelector('#detail.active [data-act="backFromDetail"]')?.click(); document.querySelector('#bottomNav [data-arg="library"]').click(); });
+    await page.waitForFunction((n) => [...document.querySelectorAll('#libraryGrid .work-card')].some((x) => x.textContent.includes(n)), name, { timeout: 15_000 });
+    // الحكم يصل بعد ظهور البطاقة: يُنتظر سؤاله ثم أثره
+    await page.evaluate(readLibraryCard, name); await page.waitForFunction(() => globalThis.__loveAsked === true, null, { timeout: 15_000 }).catch(() => {}); await page.waitForTimeout(1800);
+    const r = await page.evaluate(readLibraryCard, name); await shot('library-keeps');
+    if (!r.asked) throw new Error(`AniList لم يُسأل، فلا تثبت الرحلة شيئًا: ${JSON.stringify(r)}`);
+    if (!r.seen || /lantern/.test(r.keys ?? '')) throw new Error(`عمل في مكتبته أُخفي أو كُتب محجوبًا: ${JSON.stringify(r)}`);
+    return r;
+  } finally { await page.evaluate(clearCatalogue); await page.evaluate(() => { delete globalThis.__loveAsked; }); }
+}

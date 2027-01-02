@@ -44,6 +44,6 @@ describe('قاعدة حجب جديدة تصل إلى ما حُفظ قبلها', 
   // كل قائمة محفوظة تُرمى حين يرتفع الرقم. تغيّرت القواعد؟ ارفع CLEAN_RULES ثم اكتب البصمة الجديدة هنا
   it('لا تتغير قواعد الحجب دون رفع رقمها', () => {
     const code = readFileSync(new URL('./adult-filter.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s+\/\/ .*$/gm, '').replace(/\s+/g, ' ');
-    expect({ rules: CLEAN_RULES, digest: createHash('sha256').update(code).digest('hex').slice(0, 16) }).toEqual({ rules: 2, digest: '08c0f59a21a277ca' });
+    expect({ rules: CLEAN_RULES, digest: createHash('sha256').update(code).digest('hex').slice(0, 16) }).toEqual({ rules: 3, digest: '2fa0fa136bbf1909' });
   });
 });

@@ -4,6 +4,7 @@
  * مفتاح واحد لآخر حساب: حساب آخر لا يقرأها، ولا تكبر بعدد الحسابات.
  */
 import { adultTitle, isBlockedKey } from '../../lib/adult-filter.js';
+import { hiddenTitles } from '../../lib/manga-verdict.js';
 
 const KEY = 'vantara.home.updates.v1';
 const LIMIT = 8;
@@ -12,7 +13,7 @@ export function readSavedUpdates(account, storage = globalThis.localStorage) {
   try {
     const saved = JSON.parse(storage.getItem(KEY) ?? 'null');
     if (saved?.account !== account || !Array.isArray(saved.groups)) return [];
-    return saved.groups.filter((g) => g?.work && g.title && !adultTitle(g.title) && !isBlockedKey(g.work));
+    return saved.groups.filter((g) => g?.work && g.title && !adultTitle(g.title) && !isBlockedKey(g.work) && !(String(g.work).startsWith('ext:') && hiddenTitles([g.title])));
   } catch { return []; }
 }
 

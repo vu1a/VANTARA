@@ -11,6 +11,8 @@
  *   ممنوع Skeleton أبدي أو مستطيلات سوداء ثابتة.
  */
 import { normalizeTitle } from '../lib/catalog.js';
+import { adultTitle, isBlockedKey } from '../lib/adult-filter.js';
+import { hiddenTitles } from '../lib/manga-verdict.js';
 import { ARABIC, isLatestSafeSource, sourceTier } from '../lib/source-policy.js';
 import { imageLoadingNode } from './image-loading.js';
 import { cardWork } from './card-life.js';
@@ -19,6 +21,9 @@ import { wideCards } from './plural.js';
 /** أغلفة المصدر في رئيسية المانجا: أربعة على الجوال، وثمانية لما يتسع لها (card-life.css يخفي ما لا يكتمل به السطر). */
 const coversShown = () => (wideCards() ? 8 : 4);
 import { onSourceVerified, verificationCovers } from '../lib/source-verification.js';
+
+/** القائمة تُحفظ كما وصلت من المصدر، فالحكم وقت الرسم: ما حُجب بعد حفظها لا يعود بها. */
+const shownItems = (feed) => (feed?.items ?? []).filter((x) => !adultTitle(x?.title) && !isBlockedKey(x?.work ?? normalizeTitle(x?.title ?? '')) && !hiddenTitles([x?.title]));
 
 export const SOURCE_STATES = Object.freeze({
   LOADING: 'loading',
@@ -82,7 +87,7 @@ export function orderUserSources(sources, { profile = 'local', provider = 'mihon
 
 /** يحسم الحالة الفعلية للمصدر ضمن الحالات السبع بدقة تامة. */
 export function resolveSourceState(feed, { pendingVerification = false, cycleActive = false, hydrated = false } = {}) {
-  const hasItems = Boolean(feed?.items?.length);
+  const hasItems = Boolean(shownItems(feed).length);
   const raw = feed?.status ?? null;
   if (raw === SOURCE_STATES.VERIFICATION_REQUIRED || raw === 'verification' || pendingVerification) {
     return SOURCE_STATES.VERIFICATION_REQUIRED;
@@ -159,7 +164,7 @@ export function mountMangaSourceSections(host, {
     }
 
     const feed = sourceFeeds.get(src.id) ?? null;
-    const items = (feed?.items ?? []).slice(0, coversShown());
+    const items = shownItems(feed).slice(0, coversShown());
     const state = resolveSourceState(feed, {
       pendingVerification: hasPendingVerification(src, feed),
       cycleActive,

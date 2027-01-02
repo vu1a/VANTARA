@@ -712,8 +712,8 @@ export function createCards(ctx) {
         if (!a.isConnected || !rated) return;
         // AniList يعرف العمل للكبار (هنتاي، إيتشي…): يُحجب ويختفي من هنا ومن كل قائمة بعدها
         if (rated.adult) { for (const k of [work._work?.key, ...(work._work?.keys ?? [])]) blockKey(k); hideBlockedCard(a); return; }
-        // غلافه أو رسمه مثير: يختفي من القوائم، ويبقى في مكتبة من أضافه
-        if (rated.suggestive) { if (!libraryEntry(String(work.id))) hideBlockedCard(a); return; }
+        // مثير أو BL أو GL: يختفي من القوائم، ويبقى لمن أضافه أو بدأ قراءته
+        if (rated.suggestive) { const ref = String(work.id); if (!libraryEntry(ref) && !ctx.inHistory(ref)) hideBlockedCard(a); return; }
         whenSeen(a, () => {
           score.innerHTML = `${glyph('star', { size: 11, filled: true })}<b>${rated.score.toFixed(1)}</b>`;
           score.title = `تقييم AniList: ${rated.score.toFixed(1)} من 10`;

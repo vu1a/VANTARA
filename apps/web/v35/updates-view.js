@@ -10,6 +10,7 @@ import { timeline } from '../lib/update-engine.js';
 import { decodeEntities, normalizeTitle } from '../lib/catalog.js';
 import { loadAliases } from '../lib/manga-alias-store.js';
 import { adultSource, adultTitle, isBlockedKey } from '../lib/adult-filter.js';
+import { hiddenTitles } from '../lib/manga-verdict.js';
 import { buildsLibrary, isLatestSafeSource } from '../lib/source-policy.js';
 
 /**
@@ -145,6 +146,8 @@ export function groupEvents(events, canonical = null) {
     let e = canonicalEvent(raw);
     // محتوى للكبار (بعنوانه، أو بما كشفته صفحته سابقًا) لا يظهر في آخر التحديثات
     if (e.section === 'manga' && (adultTitle(e.title) || isBlockedKey(e.work))) continue;
+    // ما يعرف AniList أنه لا يُعرض، إلا جديد عمل في مكتبته
+    if (e.section === 'manga' && hiddenTitles([e.title]) && !followed(canonical?.get(e.work) ?? e.work)) continue;
     // قرار المالك (22 نوفمبر): نسخ الإنجليزي والمختلط لا تبني الخط العام، وحدث بلا مصدر عربي آمن لا يظهر (حماية ثانية
     // فوق الخادم، ولأحداث خادم أقدم من القاعدة)
     if (e.section === 'manga') {

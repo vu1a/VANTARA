@@ -8,12 +8,12 @@
  * قيس على 353 عملًا حقيقيًا (2 يناير 2027): من 97 إباحيًا و132 مثيرًا لم يمر واحد، ومر 45 من 124 نظيفًا. الرفض الزائد مقصود.
  * تغيير أي قاعدة يرفع RULES، فيُعاد الحكم على كل ما حُفظ.
  */
-import { adultGenre, adultTitle, ecchiGenre } from './adult-filter.js';
+import { CLEAN_RULES, adultGenre, adultTitle, ecchiGenre, reviewedOut } from './adult-filter.js';
 import { anilistFetch } from './anilist.js';
 import { normalizeTitle } from './catalog.js';
 import { dexFetch } from './dex-fetch.js';
 
-export const RULES = 1;
+export const RULES = 1000 + CLEAN_RULES;
 const fold = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[’'`]/g, '').replace(/[_\-–—]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** وسوم AniList خارج باب «Sexual Content» (وهو محجوب كله بتصنيفه). بأي درجة: وسم بعشرة بالمئة يكفي للشك. */
@@ -38,6 +38,7 @@ const dirtyGenre = (genre) => listOf(genre).find((g) => GENRES.has(g)) ?? (adult
 export function mediaStain(m) {
   if (!m) return 'unknown';
   if (m.isAdult !== false) return 'adult';
+  if (reviewedOut(m.id)) return 'reviewed';
   const genre = dirtyGenre(m.genres);
   if (genre) return `genre:${genre}`;
   // بلا وسوم واحدة: لم يصنفه أحد بعد، فلا يُعرف حاله

@@ -32,12 +32,22 @@ const tags = (genre) =>
 export const adultGenre = (genre) => tags(genre).some((t) => ADULT_GENRES.has(t));
 /**
  * BL وGL في AniList وسوم بدرجة لا تصنيفات، فكانت تمر من كل قائمة وبحث منه وتُحكم «نظيفة» (من 235 عملًا مشهورًا، 2 يناير 2027: نحو 23). الحد من القياس:
- * ما فوق 60 هو موضوع العمل، و60 وأقل صداقة أو شخصية فيه (Medalist 60، وNana 37).
+ * الدرجة ليست موضوع العمل وحدها: Cardcaptor Sakura ‏62 وBocchi the Rock!‏ 65 وLycoris Recoil‏ 76 (قيس على 297 عملًا، 2 يناير 2027). فالموضوع 80 فأكثر، أو فوق 70
+ * والعمل رومانسي؛ وما دونها مما هو منه فعلًا يُسمّى برقمه (REVIEWED). ولا يُحكم بها على الأنمي: درجة Evangelion 3.0 فيه 83.
  */
 const LOVE_TAGS = new Set(["boys' love", "girls' love", 'yuri', 'yaoi']);
-export const loveTagged = (media) => (media?.tags ?? []).some((t) => LOVE_TAGS.has(String(t?.name ?? '').toLowerCase()) && (t.rank ?? 100) > 60);
+export function loveTagged(media) {
+  if (media?.type === 'ANIME') return false;
+  const least = (media?.genres ?? []).some((g) => String(g).toLowerCase() === 'romance') ? 71 : 80;
+  return (media?.tags ?? []).some((t) => LOVE_TAGS.has(String(t?.name ?? '').toLowerCase()) && (t.rank ?? 100) >= least);
+}
+/**
+ * للكبار حقًا: وحده يُحجب بمفتاحه (blockKey) فيُحذف من كل مكان وللأبد. BL وGL والمثير أحكام عرض: تُخفي من القوائم والبحث، ولا تمس مكتبة من أضافه ولا تُسقط حدثًا محفوظًا،
+ * وتعود إن تغيّرت القاعدة.
+ */
+export const adultOnly = (media) => Boolean(media?.isAdult) || adultGenre(media?.genres);
 /** عمل من AniList لا يُعرض في أي مكان. كل سؤال له يطلب `isAdult genres tags{name rank}`. */
-export const adultMedia = (media) => Boolean(media?.isAdult) || adultGenre(media?.genres) || loveTagged(media);
+export const adultMedia = (media) => adultOnly(media) || loveTagged(media);
 export const adultTitle = (title) => ADULT_TITLE.test(String(title ?? ''));
 /**
  * مصدر متخصص في الإباحية (قرار المالك، 16 نوفمبر): يختفي كليًا، لا رسالة حجب. المصدر العام الذي فيه بعض هذه
@@ -98,14 +108,17 @@ const STORY_GENRES = new Set(['action', 'adventure', 'sports', 'thriller', 'horr
 const REVIEWED = new Set([217515, 214900, 186898, 179116, 187656, 202383, 159142, 38967,
   // ما يحجبه وسم الجسد (suggestiveMedia)، بأرقامه: قائمة محفوظة أو مدمجة بلا وسوم لا يُحكم عليها إلا بالرقم (بلاغ المالك: «موجودة في التوب 8 حتى في آخر نسخة»)
   166929, 86303, 118585, 150890, 128260, 156130, 125943, 141658, 41566, 95332, 137045, 99773, 107349, 106989, 96176, 148390, 161371, 154332, 120410, 139633, 125503, 123547, 102149, 167718,
-  112275]); // Heaven Official's Blessing: BL كان في القائمة المدمجة
+  112275, // Heaven Official's Blessing: BL كان في القائمة المدمجة
+  // BL وGL درجتهما دون الحد وهما موضوع القصة: Blue Flag، Our Dreams at Dusk، My Lesbian Experience With Loneliness، My Solo Exchange Diary، Senpai is an Otokonoko،
+  // Yuru Yuri، ROLL OVER AND DIE
+  98334, 87208, 87459, 99140, 118570, 41593, 107100]);
 /** هل رقم AniList هذا من المحجوب؟ لما حُفظ بلا وسومه. */
 export const reviewedOut = (id) => REVIEWED.has(Number(id));
 /**
  * رقم قواعد الحجب. يُكتب مع كل قائمة أعمال تُحفظ على الجهاز، وقائمة برقم آخر تُرمى وتُطلب من جديد: المحفوظ بلا وسوم، فقاعدة جديدة لا تصل إليه. يُرفع مع
  * كل تغيير في قواعد هذا الملف، وadult-rules.test.js يسقط إن نُسي.
  */
-export const CLEAN_RULES = 2;
+export const CLEAN_RULES = 3;
 export const suggestiveMedia = (media) => reviewedOut(media?.id) || ecchiGenre(media?.genres)
   || ((media?.tags ?? []).some((t) => String(t?.name).toLowerCase() === 'large breasts' && (t.rank ?? 100) >= 50) && !(media.genres ?? []).some((g) => STORY_GENRES.has(String(g).toLowerCase())));
 /** إيتشي مع تصنيف يوحي بوساخة: يُعامل كمحتوى للكبار. */
@@ -124,6 +137,8 @@ export const ecchiManga = (manga) => Boolean(manga) && ecchiGenre(manga.genre ??
 const KEY = 'vantara.manga.adult.v1';
 const blocked = (() => {
   try {
+    // نسخ تجريبية سجّلت BL وGL «للكبار» بمفاتيحها فاختفت من المكتبة أعمال سليمة. لم تُنشر، وأثرها مخزن أحكامها (v2): تُبدأ المفاتيح من جديد
+    if (globalThis.localStorage?.getItem('vantara.manga.verdict.v2')) { globalThis.localStorage.removeItem(KEY); globalThis.localStorage.removeItem('vantara.manga.verdict.v2'); }
     return new Set(JSON.parse(globalThis.localStorage?.getItem(KEY) ?? '[]'));
   } catch {
     return new Set();

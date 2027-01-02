@@ -24,6 +24,7 @@ import { normalizeTitle } from '../../lib/catalog.js';
 import { isRemovedAny } from '../../lib/removed-works.js';
 import { createHomeStage } from '../home-stage.js';
 import { CLEAN_RULES, reviewedOut } from '../../lib/adult-filter.js';
+import { hiddenTitles } from '../../lib/manga-verdict.js';
 
 /** «فهد» · «فهد ونورة» · «فهد و3 غيره»: من يقرأ العمل، تحت غلافه. */
 export function readersLabel(names) {
@@ -155,6 +156,8 @@ export function createHome(ctx) {
     const nameOf = new Map(friends.map((p) => [p.userId, p.displayName]));
     return rankFriendsReading(sync.rows('work_views'), { me: ctx.me(), friendIds, canonical: canonicalRefOf })
       .map((e) => ({ ...workFromRef(e.ref, e.title, e.cover), _faces: e.readerIds.map((id) => faceOf.get(id)).filter(Boolean).slice(0, 3), _viewLabel: readersLabel(e.readerIds.map((id) => nameOf.get(id)).filter(Boolean)) }))
+      // ما يقرؤه غيره يُعرض عليه، فتسري عليه قواعد العرض
+      .filter((w) => !isAdult(w) && !hiddenTitles([titleOf(w)]))
       .map((w) => ({ ...w, _heroNote: w._viewLabel ? `يقرؤه ${w._viewLabel}` : null }));
   }
 
@@ -172,7 +175,7 @@ export function createHome(ctx) {
   };
   const heroOffTarget = () => !ctx.state.heroItems.length || heroFrom !== heroWant();
   function refreshFriendsHero() {
-    const want = heroWant(), withCover = (list) => (list ?? []).filter((w) => w.coverImage?.large && !isAdult(w));
+    const want = heroWant(), withCover = (list) => (list ?? []).filter((w) => w.coverImage?.large && !isAdult(w) && !hiddenTitles([titleOf(w)]));
     const mine = withCover({ trending: ctx.state.home.trending, recent: ctx.state.home.updates }[want] ?? friendsReading()).slice(0, HERO_MAX);
     const trending = withCover(ctx.state.home.trending);
     let next = mine, from = want;
@@ -216,7 +219,7 @@ export function createHome(ctx) {
 
   async function globalPopular(page) {
     // عمل سُئلت عنه مصادرك ولم تجده لا يُعرض في «الأكثر قراءة» (lib/reach.js)
-    const mine = (r) => ({ ...r, items: r.items.filter((w) => !unreachable(w.id)) });
+    const mine = (r) => ({ ...r, total: r.items.length, items: r.items.filter((w) => !unreachable(w.id)) });
     const key = `manga.global-popular.${page}`;
     const kept = (await readKv(key))?.value, cached = kept?.rules === CLEAN_RULES ? kept : null;
     if (cached?.items?.length && Date.now() - cached.at < 6 * 60 * 60_000) return mine(cached);
@@ -588,7 +591,8 @@ export function createHome(ctx) {
       const [tr] = await Promise.all([trending, refreshHomeUpdates({ force: true })]);
       if (tr.items.length) ctx.state.home.trending = tr.items;
       renderHome();
-      if (!tr.items.length && !ctx.state.home.updates?.length && !hasCache) throw new Error('empty');
+      // كل الأشهر ليس في مصادره: ليس «تعذّر الوصول»
+      if (!tr.total && !ctx.state.home.updates?.length && !hasCache) throw new Error('empty');
       void writeKv('home.v4', { rules: CLEAN_RULES, trending: ctx.state.home.trending.slice(0, 40) });
     } catch {
       if (hasCache || ctx.state.home.updates?.length) return;

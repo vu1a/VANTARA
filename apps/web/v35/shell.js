@@ -39,7 +39,7 @@ import { genreSpelled, chapterFact, genreNames, matchChapters, monthOf, rowsInGr
 import { glyph } from './icons.js';
 import { scrollTimelineStalls } from './collapse-hero.js';
 import { peekListing } from './live-listing.js';
-import { CHECK_STEPS, available, browse, browseLive, checkAllSources, editionRows, loadWork, primeWork, startWork, loadWorkOnce, prewarm, resetSources, isAdult, seriesRefOf, createSavedWorks, setSharedLatest, canonicalEventWorks, mergeWorkPages, matchingWork, withUpdateSources, requestedChapterRow, sourceCountOf } from './works.js';
+import { keepWorks, CHECK_STEPS, available, browse, browseLive, checkAllSources, editionRows, loadWork, primeWork, startWork, loadWorkOnce, prewarm, resetSources, isAdult, seriesRefOf, createSavedWorks, setSharedLatest, canonicalEventWorks, mergeWorkPages, matchingWork, withUpdateSources, requestedChapterRow, sourceCountOf } from './works.js';
 import { readKv, writeKv } from '../lib/chapter-store.js';
 import { warmChapter } from './reader.js';
 import { readerEngine } from '../lib/reader-engine.js';
@@ -2308,6 +2308,7 @@ export function mountV35(deps, { page = 'home' } = {}) {
   /** حساب جديد في القشرة (الإقلاع، أو خادم آخر): ما عُرض له آخر مرة يحل فورًا، ولا يبقى ما عُرض لغيره. */
   // جديد عمل إنجليزي في مكتبته يظهر في «آخر التحديثات» العربية (updates-view.js)
   followWorks((ref) => sync.rows('library', (r) => r.user_id === me() && !r.removed && String(r.series_ref) === String(ref)).length > 0);
+  keepWorks((w) => { const ref = String(w?.id ?? ''); return Boolean(ref && (libraryEntry(ref) || savedWorksSectionSection().inHistory(ref))); });
   function adoptSavedUpdates() {
     const account = latestAccountKey();
     if (updatesAccount === account) return false;

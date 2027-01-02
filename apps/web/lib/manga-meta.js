@@ -2,7 +2,7 @@
 import { anilistFetch } from './anilist.js';
 import { normalizeTitle } from './catalog.js';
 import { dexFetch } from './dex-fetch.js';
-import { adultGenre, adultMedia, dirtyEcchiGenre, suggestiveMedia } from './adult-filter.js';
+import { adultGenre, adultMedia, adultOnly, dirtyEcchiGenre, loveTagged, suggestiveMedia } from './adult-filter.js';
 
 
 const MANGA_GENRES = new Set(['Action','Adventure','Comedy','Drama','Ecchi','Fantasy','Horror','Mahou Shoujo','Mecha','Music','Mystery','Psychological','Romance','Sci-Fi','Slice of Life','Sports','Supernatural','Thriller']);
@@ -97,8 +97,8 @@ export function matchMangaRating(title, candidates) {
     [m.title?.romaji, m.title?.english, m.title?.native, ...(m.synonyms ?? [])]
       .some((candidate) => normalizeTitle(candidate) === key));
   // العمل نفسه (بالاسم، بلا لبس) للكبار في AniList: البطاقة تُحجب لا تُقيَّم
-  if (named.length === 1 && adultMedia(named[0])) return { id: named[0].id, adult: true };
-  if (named.length === 1 && suggestiveMedia(named[0])) return { id: named[0].id, suggestive: true };
+  if (named.length === 1 && adultOnly(named[0])) return { id: named[0].id, adult: true };
+  if (named.length === 1 && (loveTagged(named[0]) || suggestiveMedia(named[0]))) return { id: named[0].id, suggestive: true };
   const matches = named.filter((m) => !m.isAdult);
   if (matches.length !== 1) return null;
   const m = matches[0];
@@ -168,7 +168,7 @@ export function mangaNameAmbiguous(title, candidates) {
 /**
  * حكم المحتوى الرسمي لعنوان (قرار المالك، 22 نوفمبر: «ما لا يُعرف حاله لا يُعرض حتى يُتحقق منه»):
  * `adult` عمل واحد بهذا الاسم وهو للكبار أو إيتشي بتصنيف يوحي بوساخة، `ecchi` إيتشي نظيف البقية (للبحث المقصود)،
- * `clean` نظيف، `unknown` لا عمل بهذا الاسم أو اسم مشترك بين أعمال أحدها للكبار (لا يُحكم له).
+ * `clean` نظيف، `unknown` لا عمل بهذا الاسم، `shared` اسم مشترك بين أعمال أحدها لا يُعرض: عمل بلا نسخة عربية يبقى مخفيًا، والعربي الآمن لا يتأثر.
  */
 export function mangaContentVerdict(title, candidates) {
   const key = normalizeTitle(title);
@@ -176,9 +176,10 @@ export function mangaContentVerdict(title, candidates) {
   const named = (candidates ?? []).filter((m) => m?.format !== 'NOVEL'
     && [m.title?.romaji, m.title?.english, m.title?.native, ...(m.synonyms ?? [])].some((c) => normalizeTitle(c) === key));
   if (!named.length) return 'unknown';
-  const dirty = (m) => adultMedia(m) || dirtyEcchiGenre(m.genres);
-  if (named.some(dirty)) return named.length === 1 ? 'adult' : 'unknown';
-  return named.some((m) => suggestiveMedia(m)) ? 'ecchi' : 'clean';
+  const dirty = (m) => adultOnly(m) || dirtyEcchiGenre(m.genres), hidden = (m) => loveTagged(m) || suggestiveMedia(m);
+  if (named.length === 1) return dirty(named[0]) ? 'adult' : hidden(named[0]) ? 'ecchi' : 'clean';
+  // «Citrus» اسم لأكثر من عمل أحدها GL: صفحة المصدر تكتب «Drama, Romance» ولا تقول أيها هو
+  return named.some((m) => dirty(m) || hidden(m)) ? 'shared' : 'clean';
 }
 
 /**

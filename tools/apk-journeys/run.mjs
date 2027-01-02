@@ -51,7 +51,7 @@ import { VISIBLE_FN } from './visible.mjs';
 import { oneMotion } from './ag3-motion-stage.mjs';
 import { staysSeen } from './steady-stage.mjs';
 import { openFast } from './ag3-build-stage.mjs';
-import { catalogueJourney, searchJourney, slippingRows } from './catalogue-stage.mjs';
+import { catalogueJourney, libraryKeepsJourney, searchJourney, slippingRows } from './catalogue-stage.mjs';
 import { clearPeak, peakFaces, voiceFaces } from './peak-stage.mjs';
 
 const PKG = 'com.vantara.app.debug';
@@ -1714,6 +1714,11 @@ await journey('المستودع: المصدر المختلط يُعثر عليه
 await journey('بحث واحد (2 يناير): الغلاف أجمل أغلفة مصادرك لا غلاف AniList، والعربي بلا وسم، والإنجليزي الآمن معه ووسمه ظاهر ويُفتح بفصوله، والمجهول تحكم فيه صفحته', async () => {
   const page = await mangaHome();
   try { return await searchJourney({ page, shot: (n) => page.screenshot({ path: join(OUT, `${n}.png`) }).catch(() => {}) }); } finally { await page.reload().catch(() => {}); }
+});
+
+await journey('ما في مكتبته لا يخفيه حكم (2 يناير): يضيف عملًا، ثم يقول AniList إنه BL، وبطاقته تبقى تُرى وتُلمس', async () => {
+  const page = await mangaHome();
+  try { return await libraryKeepsJourney({ page, shot: (n) => page.screenshot({ path: join(OUT, `${n}.png`) }).catch(() => {}) }); } finally { await page.reload().catch(() => {}); }
 });
 
 await journey('فتح عمل بفصوله المحفوظة (31 ديسمبر): يجيب الإصبع، وفصوله معه من أول إطار، ولا يُكتب فيه شيء وهو يتحرك', async () => {

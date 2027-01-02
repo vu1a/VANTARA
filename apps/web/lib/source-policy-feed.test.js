@@ -65,6 +65,6 @@ describe('حكم AniList', () => {
     expect(mangaContentVerdict('Secret Taste', [m(3, 'Secret Taste', { isAdult: true })])).toBe('adult');
     expect(mangaContentVerdict('Harem Thing', [m(4, 'Harem Thing', { genres: ['Ecchi', 'Harem'] })])).toBe('adult');
     // اسم مشترك أحدهما للكبار: لا يُحكم له
-    expect(mangaContentVerdict('Siren', [m(5, 'Siren'), m(6, 'Siren', { isAdult: true })])).toBe('unknown');
+    expect(mangaContentVerdict('Siren', [m(5, 'Siren'), m(6, 'Siren', { isAdult: true })])).toBe('shared'); // كان «مجهولًا»، فصفحة مصدر تقول «Drama» كانت تكفي لعرضه
   });
 });

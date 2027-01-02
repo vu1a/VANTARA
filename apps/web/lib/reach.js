@@ -15,13 +15,14 @@ export function forgetMissing() { for (const [k, e] of load()) if (e.v === 'no')
 /**
  * @param works `[{ ref, work }]`، و`ask(work)` ⇐ `{ found, sure, editions }`، و`onFound(work, editions)` يحسم غلافه من مصدره مرة، و`rest()` ⇐ false حين ينشغل التطبيق.
  */
-export function probe(works, { ask, rest = async () => true, onChange = () => {}, onFound = null }) {
+export function probe(works, { ask, rest = async () => true, onChange = () => {}, onFound = null, limit = Infinity }) {
   running ??= (async () => {
-    let gone = 0;
+    let gone = 0, left = limit;
     for (const { ref, work } of works) {
       const was = known(ref);
       if (!work || was === 'no' || (was === 'yes' && (!onFound || load().get(String(ref)).c))) continue;
-      if (!(await rest())) break;
+      // عشرة في الفتحة لا خمسون: كل سؤال يصل إلى أربعة مواقع بأسماء العمل كلها، وموقع يُسأل مئة مرة يحجب صاحبه
+      if (left-- <= 0 || !(await rest())) break;
       dropped = false;
       const r = await ask(work).catch(() => null);
       if (!r || dropped || (!r.found && !r.sure)) continue; // أكثر المصادر لم يرد، أو تغيّرت وهو يُسأل: لا حكم
