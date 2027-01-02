@@ -66,7 +66,7 @@ export async function handleTranslateTextBatch(request: Request, env: Translatio
   if (sourceTokens>LUNA_BATCH_LIMITS.maxSourceTokens) return response({error:'batch_too_many_source_tokens'},400);
 
   // العقد 1: نفس الجسم مع `stream: true` يرد بثًا، وبلا صورة إن شاء العميل
-  if (raw.stream===true) return handleTranslateTextStream(pages,{background:raw.background===true,urgent:raw.urgent===true},env,userId,now,deps);
+  if (raw.stream===true) return handleTranslateTextStream(pages,{background:raw.background===true,urgent:raw.urgent===true,calm:raw.calm===true},env,userId,now,deps);
 
   const upstream=deps.fetch ?? fetch;
   type Pending={

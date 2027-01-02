@@ -59,7 +59,8 @@ export function sqliteEnv(overrides: Partial<Env> = {}): { env: Env; db: Databas
             // D1 batch returns one result object per statement. SELECTs must
             // preserve their rows; otherwise sync integration tests exercise a
             // fake database that can never return delta data.
-            const isReader = /^\s*(?:SELECT|PRAGMA|EXPLAIN)\b/i.test(statement.sql);
+            // وكذلك كتابة ترجع صفوفها (RETURNING): D1 يرجعها داخل الدفعة كما يرجعها وحدها
+            const isReader = /^\s*(?:SELECT|PRAGMA|EXPLAIN)\b/i.test(statement.sql) || /\bRETURNING\b/i.test(statement.sql);
             if (isReader) {
               results.push({
                 results: prepared.all(...(statement.values as SqliteValue[])),
