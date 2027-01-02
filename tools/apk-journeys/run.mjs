@@ -135,6 +135,12 @@ async function homePage() {
   return page;
 }
 /** رئيسية المانجا وفيها بطاقات: الرئيسية تبقى على القسم الذي تركته الرحلة قبلها. */
+/** من القائمة الجانبية كما يصل إليها الإصبع: عناصرها تُرسم مع أول فتح لها، فلا تعتمد الرحلة على رحلة فتحتها قبلها. */
+async function openAddonsPage(page) {
+  const there = () => [...document.querySelectorAll('.drawer-item')].some((x) => x.textContent.trim().startsWith('الإضافات'));
+  if (!(await page.evaluate(there))) { await page.evaluate(() => document.querySelector('[data-act="openDrawer"]').click()); await page.waitForFunction(there, null, { timeout: 10_000 }); }
+  await page.evaluate(() => [...document.querySelectorAll('.drawer-item')].find((x) => x.textContent.trim().startsWith('الإضافات')).click());
+}
 async function mangaHome() {
   const page = await homePage();
   if ((await page.evaluate(() => document.querySelector('.v35').dataset.section)) !== 'manga') { await page.evaluate(() => document.getElementById('sectionSwitch').click()); await page.waitForTimeout(700); await page.evaluate(() => document.querySelector('#secOpt-manga').click()); }
@@ -565,7 +571,7 @@ await journey('نظام الحركة في WebView الحقيقي: 20 تبديل 
   // كما يفعل المستخدم: القائمة الجانبية ثم «الإضافات»
   await page.evaluate(() => document.querySelector('.page.active [data-act="openDrawer"], #home [data-act="openDrawer"]')?.click());
   await page.waitForFunction(() => [...document.querySelectorAll('.drawer-item')].some((x) => x.textContent.trim().startsWith('الإضافات')), null, { timeout: 8000 });
-  await page.evaluate(() => [...document.querySelectorAll('.drawer-item')].find((x) => x.textContent.trim().startsWith('الإضافات')).click());
+  await openAddonsPage(page);
   const addons = await until(page, pageSettled, null, 8000);
   await page.screenshot({ path: join(OUT, 'motion-addons.png') }).catch(() => {});
   if (!addons.ok) throw new Error(`الإضافات: ${addons.why}`);
@@ -1635,7 +1641,7 @@ await journey('الترجمة وفقاعة يقطعها حد صورتين (31 د
 await journey('مفتاح الإضافة (31 ديسمبر): مقبض لا كلمة، ولمستان تُسمعان', async () => {
   const page = await appPage(device, PKG, 60_000);
   await page.waitForFunction(() => document.querySelector('#home.active'), null, { timeout: 45_000 });
-  await page.evaluate(() => [...document.querySelectorAll('.drawer-item')].find((x) => x.textContent.trim().startsWith('الإضافات')).click());
+  await openAddonsPage(page);
   await page.waitForFunction(() => document.querySelector('#utility.active [data-y-root]'), null, { timeout: 15_000 });
   await page.evaluate(mountAddons, { start: 'stremio', wait: 1500 });
   const a = await page.evaluate(readAddonSwitch, 'Torrentio'), dpr = await page.evaluate(() => devicePixelRatio);
@@ -1703,7 +1709,7 @@ await journey('بطاقة الكتالوج (2 يناير): اسمها كوري �
 await journey('المستودع: المصدر المختلط يُعثر عليه ويُثبَّت ووظيفته مكتوبة، والإباحي لا يظهر', async () => {
   const page = await mangaHome();
   try {
-    await page.evaluate(() => [...document.querySelectorAll('.drawer-item')].find((x) => x.textContent.trim().startsWith('الإضافات')).click());
+    await openAddonsPage(page);
     await page.waitForFunction(() => document.querySelector('#utility.active [data-y-root]'), null, { timeout: 15_000 });
     await page.evaluate(mountAddons, { start: 'mihon', tab: 'avail', wait: 1200 });
     const seen = await page.evaluate(searchAvailable, 'zz mixed'); await page.screenshot({ path: join(OUT, 'addons-mixed.png') }).catch(() => {});

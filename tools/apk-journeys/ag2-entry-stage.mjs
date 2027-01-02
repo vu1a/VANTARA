@@ -20,7 +20,8 @@ export async function runNoJump() {
   const walk = async (count) => {
     const rows = [];
     for (let i = 0; i < count; i += 1) {
-      await wait(900); // الدوران يهدأ
+      // الدوران يهدأ: الوجه ثابت ثلاث قراءات متتالية، لا مدة ثابتة يسبقها محاكٍ بطيء فيُقاس وهو يدور
+      for (let same = 0, last = '', t = 0; same < 3 && t < 50; t += 1) { await wait(t ? 100 : 600); const now = String(at('.gate-card--center .gate-card__face')); same = now === last ? same + 1 : 0; last = now; }
       rows.push({ name: stage.querySelector('.gate__name').textContent, status: stage.querySelector('.gate__status').textContent, face: at('.gate-card--center .gate-card__face'), title: at('.gate__name'), enter: at('.gate__enter') });
       stage.querySelector('[role="listbox"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     }

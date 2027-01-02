@@ -17,7 +17,7 @@ export async function plantCatalogue() {
   const engine = {
     sources: async () => list, prepare: async () => ({ ok: true }), popular: async () => ({ mangas: [], hasNextPage: false, page: 1 }), latest: async () => ({ mangas: [], hasNextPage: false, page: 1 }),
     search: async ({ sourceId, query }) => {
-      const own = { [AR]: [[title, '/m/gate']], [EN]: [[title, '/m/gate'], ['Lantern of the Drowned Tower Road', '/m/lantern'], ['Velvet Nights at the Tower', '/m/velvet'], ['Scarlet Hours at the Tower', '/m/scarlet'], ['Pale Shadows at the Tower', '/m/pale']], [MX]: [[drowned, '/m/drowned']] }[sourceId] ?? [];
+      const own = { [AR]: [[title, '/m/gate'], ['The Clockmaker of Ash Harbor', '/m/clock']], [EN]: [[title, '/m/gate'], ['The Clockmaker of Ash Harbor', '/m/clock'], ['Lantern of the Drowned Tower Road', '/m/lantern'], ['Velvet Nights at the Tower', '/m/velvet'], ['Scarlet Hours at the Tower', '/m/scarlet'], ['Pale Shadows at the Tower', '/m/pale']], [MX]: [[drowned, '/m/drowned']] }[sourceId] ?? [];
       const hits = own.filter(([name]) => name.toLowerCase().includes(String(query).toLowerCase())); if (sourceId === MX && hits.length) globalThis.__cloudAnswered = true;
       return { mangas: hits.map(([name, url]) => ({ url, title: name, ...(globalThis.__catalogueCover ? { thumbnailUrl: (sourceId === AR && globalThis.__plainCover) || globalThis.__catalogueCover } : {}) })), hasNextPage: false };
     },
@@ -109,20 +109,21 @@ export function readSearch() {
   });
 }
 /**
- * «خل الأغلفة تجي من مصادرك، هذا أنظف» (المالك، 2 يناير 2027): AniList يعرف العمل ويرد بغلافه، والمصدر العربي عنده العمل بغلاف عادي، وAsura بغلاف أجمل. بطاقة واحدة، وعليها غلاف Asura.
+ * «خل الأغلفة تجي من مصادرك، هذا أنظف» (المالك، 2 يناير 2027): AniList يعرف العمل ويرد بغلافه، والمصدر العربي عنده العمل بغلاف عادي، وAsura بغلاف أجمل. بطاقة واحدة، وعليها غلاف Asura. وللعمل
+ * اسمه وحده: عمل رحلة أخرى حُسم غلافه على الجهاز نفسه، والغلاف المحسوم لا يتبدل.
  */
 export function anilistKnows() {
-  const cover = 'https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx990001-journey.jpg';
-  globalThis.__anilistKnows = { id: 990001, type: 'MANGA', format: 'MANGA', status: 'RELEASING', isAdult: false, genres: ['Action'], tags: [], synonyms: [], popularity: 90000, averageScore: 82, countryOfOrigin: 'KR',
-    title: { english: 'The Last Gatekeeper of the Black Tower', romaji: 'The Last Gatekeeper of the Black Tower', native: null }, coverImage: { extraLarge: cover, large: cover, color: null }, bannerImage: null, description: '' };
+  const cover = 'https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx990003-journey.jpg';
+  globalThis.__anilistKnows = { id: 990003, type: 'MANGA', format: 'MANGA', status: 'RELEASING', isAdult: false, genres: ['Action'], tags: [], synonyms: [], popularity: 90000, averageScore: 82, countryOfOrigin: 'KR',
+    title: { english: 'The Clockmaker of Ash Harbor', romaji: 'The Clockmaker of Ash Harbor', native: null }, coverImage: { extraLarge: cover, large: cover, color: null }, bannerImage: null, description: '' };
 }
 export async function searchJourney({ page, shot = async () => {} }) {
   await page.evaluate(plantCatalogue);
   try {
-    await page.evaluate(anilistKnows); await page.evaluate(searchFor, 'Black Tower');
+    await page.evaluate(anilistKnows); await page.evaluate(searchFor, 'Ash Harbor');
     await page.waitForFunction(() => [...document.querySelectorAll('#search.active .dw-results img')].some((i) => i.src === globalThis.__catalogueCover && i.complete && i.naturalWidth), null, { timeout: 15_000 }).catch(() => {});
     await page.waitForTimeout(900); const worn = await page.evaluate(readSearch); await shot('search-source-cover');
-    const same = worn.filter((c) => c.title === 'The Last Gatekeeper of the Black Tower');
+    const same = worn.filter((c) => c.title === 'The Clockmaker of Ash Harbor');
     if (same.length !== 1 || !same[0].own || !same[0].cover) throw new Error(`الغلاف ليس أجمل أغلفة المصادر: ${JSON.stringify(worn)}`);
     await page.evaluate(() => { delete globalThis.__anilistKnows; });
     await page.evaluate(searchFor, 'tower');
