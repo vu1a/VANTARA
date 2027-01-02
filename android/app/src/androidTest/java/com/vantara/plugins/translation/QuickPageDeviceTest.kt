@@ -155,6 +155,44 @@ class QuickPageDeviceTest {
         } finally { probe.unload(); render.unload(); page.recycle() }
     }
 
+    /**
+     * ما كان يبقى أجنبيًا في Stable وDebug معًا: شاشة جوال مائلة، ولافتة على باب، وعنوان نافذة نظام يُضم إلى متنها ثم يسقط، وكلمة بخط يد مائلة. العين
+     * الثانية تراها وقارئ الجهاز يقرؤها، فلا شيء منها ينتظر صورة تقرؤها Luna ولا يُترك صامتًا.
+     */
+    @Test fun aPhoneASignAndASystemWindowAreReadOnTheDeviceItself() {
+        val page = Bitmap.createBitmap(900, 1900, Bitmap.Config.ARGB_8888); val c = Canvas(page); val p = Paint(Paint.ANTI_ALIAS_FLAG); c.drawColor(Color.rgb(120, 104, 92))
+        p.strokeWidth = 4f; p.color = Color.rgb(96, 82, 72); for (y in 0 until 1900 step 26) c.drawLine(0f, y.toFloat(), 900f, y + 30f, p)
+        p.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        fun panel(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, round: Float = 16f) { p.style = Paint.Style.FILL; p.color = color; c.drawRoundRect(RectF(x1, y1, x2, y2), round, round, p) }
+        fun say(t: String, x: Float, y: Float, size: Float, color: Int, bold: Boolean = false) { p.style = Paint.Style.FILL; p.textSize = size; p.color = color; p.typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL); c.drawText(t, x, y, p) }
+        // جوال مائل تسع درجات
+        c.save(); c.rotate(-9f, 430f, 380f); panel(230f, 90f, 640f, 690f, Color.rgb(178, 199, 217)); panel(230f, 90f, 640f, 160f, Color.rgb(60, 70, 96), 4f); say("Jiwoo", 390f, 134f, 30f, Color.WHITE)
+        panel(250f, 190f, 520f, 250f, Color.WHITE); say("Where are you?", 268f, 230f, 28f, Color.BLACK); panel(330f, 280f, 620f, 340f, Color.rgb(255, 226, 60)); say("Almost there, wait", 348f, 320f, 28f, Color.BLACK)
+        panel(250f, 370f, 500f, 430f, Color.WHITE); say("Call me back", 268f, 410f, 28f, Color.BLACK); c.restore()
+        // لافتة
+        c.save(); c.rotate(7f, 450f, 870f); panel(260f, 800f, 640f, 930f, Color.rgb(160, 40, 36), 4f); say("STAFF ONLY", 306f, 886f, 52f, Color.rgb(246, 236, 210), true); c.restore()
+        // نافذة نظام: العنوان بلون ومقاس غير المتن
+        panel(150f, 1040f, 750f, 1330f, Color.rgb(16, 40, 84), 4f); say("WARNING", 350f, 1110f, 44f, Color.rgb(150, 225, 255), true); say("A hidden boss has appeared", 232f, 1200f, 34f, Color.rgb(232, 244, 255)); say("Time limit: 10 minutes", 262f, 1260f, 34f, Color.rgb(232, 244, 255))
+        // همسة مائلة على الرسم
+        c.save(); c.rotate(-18f, 450f, 1600f); p.typeface = Typeface.create("casual", Typeface.NORMAL); p.textSize = 46f; p.style = Paint.Style.STROKE; p.strokeWidth = 9f; p.strokeJoin = Paint.Join.ROUND; p.color = Color.BLACK; c.drawText("Just kidding!", 320f, 1600f, p); p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawText("Just kidding!", 320f, 1600f, p); c.restore()
+        val file = File(context.cacheDir, "screens.png"); file.outputStream().use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val dir = File(context.filesDir, "translation-runtime-evidence").apply { mkdirs() }; File(dir, "screens.png").outputStream().use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }; page.recycle()
+        val store = ModelStore(context); store.requireInstalled(); val probe = Pipeline(context, store, InferenceWork.CONFIRM)
+        try {
+            val perf = Perf(); val read = probe.quick(probe.open(file, perf), perf); val words = english(read).filter { it.isLetterOrDigit() }
+            val want = listOf("WHEREAREYOU", "ALMOSTTHEREWAIT", "CALLMEBACK", "STAFFONLY", "WARNING", "HIDDENBOSS", "10MINUTES", "JUSTKIDDING")
+            assertTrue("the second eye did not open: ${perf.nanos.keys}", "eye" in perf.nanos.keys)
+            assertEquals("not read on the device: $words · left ${read.left.map { "${it.why} ${it.text}" }}", emptyList<String>(), want.filter { it !in words })
+            assertTrue("still sent to Luna as pictures: ${read.regions.filter { it.needsEyes }.map { it.box }}", read.regions.count { it.needsEyes } <= 1)
+            // ما يُسلَّم قبل أن تنظر العين الثانية يبقى بمعرّفه ونصه في الصفحة الكاملة: عربيه وصل له هو
+            val det = Detector(store.file("rtdetr")); var early = emptyList<QuickRegion>()
+            val readers = QuickReader.Readers(LatinOcr(context.assets.open("translation/ppocrv6-tiny-latin.onnx").use { it.readBytes() }, context.assets.open("translation/ppocrv6-tiny-latin.txt").use { it.bufferedReader().readLines() }), LatinOcr(store.file("ppocr_en_rec"), store.file("ppocr_en_dict"), quick = true))
+            val whole = try { QuickReader.page(Pipeline(context, store, InferenceWork.CONFIRM).open(file, perf).pixels, "screens", det, readers, perf) { early = it.regions } } finally { det.close() }
+            assertTrue("nothing was handed over before the second eye", early.isNotEmpty())
+            assertEquals("changed after it was handed over", emptyList<String>(), early.filter { e -> whole.regions.none { it.id == e.id && it.source == e.source } }.map { it.source })
+        } finally { probe.unload() }
+    }
+
     /** «A GRAND MAGE.»: كلام غامق بحدّ فاتح فوق زخرفة بيضاء. كانت تبقى تحت العربي قطع من حروفه، لأن الكاشف أخذ خطوط الزخرفة معها (2 يناير 2027).
      * هذا الرسم يحرس النتيجة على الجهاز ولا يعيد خطأ الكاشف: يعيده اختبار الوحدة `letters the detector took by halves over an ornament go whole`. */
     @Test fun darkWordsOverAnOrnamentLeaveNoPieceOfALetter() {

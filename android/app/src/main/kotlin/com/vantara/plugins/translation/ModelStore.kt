@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * المكتوب في `version` المحفوظ مع الملفات.
  */
 class ModelStore(context: Context) {
+    /** العين الثانية مرفقة في الـAPK لا منزّلة: أول من يفتح المخزن يدلّها على ملفها. */
+    init { val assets = context.assets; LineEye.model = { assets.open("translation/ppocrv6-tiny-det.onnx").use { it.readBytes() } } }
 
     /**
      * `legacy`: ملف أقدم يؤدي العمل نفسه بالناتج نفسه (اسمه وحجمه). يكفي إلى أن

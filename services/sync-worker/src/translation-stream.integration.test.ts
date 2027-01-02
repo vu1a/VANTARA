@@ -633,6 +633,47 @@ describe('any language: what the device cannot read, Luna reads', () => {
     expect(got.cry).toBe('عربي 4');
   });
 
+  // رد بعربي بلا أصل المقصوصة كان يُعدّ «لا كلام هنا» فتبقى فقاعة إنجليزية للأبد: لا تُراجع ولا تُذكر
+  it('a crop answered in Arabic without its own words is asked once more on its own, and is never filed as an empty picture', async () => {
+    const script = (answers: string[][]) => { let call = 0; const bodies: Body[] = []; return { bodies, fetch: (async (url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Body;
+      if ((body.text as { format: { name: string } }).format.name !== 'chapter_stream') return reader().fetch(url as string, init);
+      bodies.push(body); const lines = answers[Math.min(call, answers.length - 1)]!; call += 1; return luna(() => ({ lines })).fetch(url as string, init);
+    }) as typeof fetch }; };
+    const { env } = setup();
+    const gpt = script([[row(1, 'اهرب الآن!', '')], [row(1, 'اهرب الآن!', 'RUN NOW!')]]);
+    const events = await run(env, [page(0, [], { sheet: SHEET, regions: [crop('k', 1, 100)] })], gpt.fetch);
+    expect(pagesOf(events)[0]!.body!.regions!.map((r) => [r.arabic, r.source])).toEqual([['اهرب الآن!', 'RUN NOW!']]);
+    expect(gpt.bodies.map((b) => b.reasoning.effort)).toEqual(['none', 'low']);
+    // أصرّ عليها مرتين: فقاعة لها عربي، لا صورة فارغة
+    const { env: again } = setup();
+    const stubborn = script([[row(1, 'اهرب الآن!', '')]]);
+    expect(pagesOf(await run(again, [page(0, [], { sheet: SHEET, regions: [crop('k', 1, 100)] })], stubborn.fetch))[0]!.body!.regions!.map((r) => [r.arabic, r.kind])).toEqual([['اهرب الآن!', 'speech']]);
+    expect(stubborn.bodies).toHaveLength(2);
+    // وقال صراحة إنها بلا كتابة: جواب، بلا سؤال ثانٍ
+    const { env: bare } = setup();
+    const empty = script([[row(1, '', '', 'decor')]]);
+    expect(pagesOf(await run(bare, [page(0, [], { sheet: SHEET, regions: [crop('k', 1, 100)] })], empty.fetch))[0]!.body!.regions!.map((r) => r.arabic)).toEqual([null]);
+    expect(empty.bodies).toHaveLength(1);
+  });
+
+  it("a noise lettered on the art is settled here without a question; the same word in a bubble is the translator's to judge", async () => {
+    const { env } = setup();
+    const gpt = reader();
+    const art = page(0, ['CLAP CLAP', 'BOOOOM!!', 'STOP CLAPPING', 'CLAP']);
+    art.regions.forEach((r, i) => { r.kind = i === 3 ? 'speech' : 'free'; });
+    const events = await run(env, [art], gpt.fetch);
+    expect(pagesOf(events)[0]!.body!.regions!.map((r) => [r.kind, r.arabic, (r as { left?: string }).left ?? null])).toEqual([['sfx', null, 'effect'], ['sfx', null, 'effect'], ['speech', 'ترجمة Stop clapping', null], ['speech', 'ترجمة Clap', null]]);
+    expect(gpt.calls.flatMap((c) => askedOf(c).map((a) => a.source))).toEqual(['Stop clapping', 'Clap']);
+  });
+
+  it('a status window comes back line by line, and a sentence stays one line', async () => {
+    const { env } = setup();
+    const gpt = luna((asked) => ({ lines: asked.map((a) => row(a.i, 'الاسم: يوتا\nالقوة: 42', last(a.source), 'sign', 'system')) }));
+    const events = await run(env, [page(0, ['Name: Yuta\nStrength: 42', 'HELLO THERE.'])], gpt.fetch);
+    expect(pagesOf(events)[0]!.body!.regions!.map((r) => r.arabic)).toEqual(['الاسم: يوتا\nالقوة: 42', 'الاسم: يوتا القوة: 42']);
+  });
+
   it('another device that names the crop differently finds it by its place; the same words elsewhere on the page do not', async () => {
     const { env } = setup();
     const gpt = reader();

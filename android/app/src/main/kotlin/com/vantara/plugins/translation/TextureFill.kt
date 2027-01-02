@@ -12,6 +12,10 @@ internal object TextureFill {
     /** مطابقة يُكتفى بها دون بحث أوسع، وتقدير يصدق على محيطه. */
     private const val TRUE = 4f
     private const val NEAR = 64
+    /** أبعد ما يُقبل من خطأ التدرّج حين لا نقش يتكرر. */
+    private const val SOFT = 16f
+    /** النقش المتكرر يخطئ أقل من هذا من خطأ التدرّج. */
+    private const val REPEATS = 0.3f
     /** قطعة أكبر من هذا لا تُجرَّب: الترميم أسرع منها. */
     private const val MOST = 160_000
 
@@ -88,7 +92,9 @@ internal object TextureFill {
                         if (best > TRUE) for (t in r + 1..NEAR) { consider(cx, cy, -t, 0, true); consider(cx, cy, t, 0, true); consider(cx, cy, 0, -t, true); consider(cx, cy, 0, t, true) }
                         if (best > TRUE) { var q = 2; while (q <= NEAR && best > 1f) { for (t in -q..q) { consider(cx, cy, t, -q); consider(cx, cy, t, q); if (t > -q && t < q) { consider(cx, cy, -q, t); consider(cx, cy, q, t) } }; q++ } }
                     }
-                    val smooth = soft <= TRUE || soft < best * 1.2f && soft <= MATCH
+                    // النسخ للنقش الذي يتكرر (تنقيط، شبكة): يطابق بلاطته تمامًا ويخطئه التدرّج كثيرًا. دخان ومطر لا يتكرران: بلاطة «قريبة» منهما مربع ظاهر
+                    // فوق الدخان، والتدرّج الهادئ أصدق ولو فاته خيط مطر (لوحتا المالك للحرب، 2 يناير 2027)
+                    val smooth = soft <= TRUE || soft <= SOFT && best > soft * REPEATS
                     if (!smooth && bd == 0) { failed[i] = clock; miss++; if (first && miss > 40 && miss > tries * 0.7f) return null; continue }
                     clock++
                     for (y in maxOf(0, cy - r)..minOf(h - 1, cy + r)) for (x in maxOf(0, cx - r)..minOf(w - 1, cx + r)) { val j = y * w + x; if (state[j].toInt() != 0) continue

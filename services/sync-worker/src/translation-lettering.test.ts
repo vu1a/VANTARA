@@ -38,4 +38,15 @@ describe('God rule applies only to matching English words', () => {
     expect(validateGodTranslation('My god is angry','يا إلهي')).toBe(false); expect(validateGodTranslation('Oh my God, the God of War is here','يا إلهي، حاكم الحرب هنا')).toBe(true);
     expect(validateGodTranslation('Oh my God, the God of War is here','يا إلهي، إله الحرب هنا')).toBe(false);
   });
+  // المالك، 2 يناير 2027: «Dear God, please save my son» كانت تُعرض «يا إلهي!» وحدها
+  it('a prayer keeps what it asks for: only the forbidden word changes, never the sentence', () => {
+    const plea = 'Dear God, please save my son.';
+    for (const [said, kept] of [['يا رب، أرجوك أنقذ ابني.', 'يا إلهي، أرجوك أنقذ ابني.'], ['ربّي، أرجوك أنقذ ابني.', 'يا إلهي، أرجوك أنقذ ابني.'], ['أرجوك يا ربّ أنقذ ابني.', 'أرجوك يا إلهي أنقذ ابني.'], ['أتوسل للرب أن ينقذ ابني.', 'أتوسل لله أن ينقذ ابني.']]) {
+      expect(safeGodTranslation(plea, said)).toBe(kept); expect(validateGodTranslation(plea, kept)).toBe(true);
+    }
+  });
+  it('a sentence rebuilt without the word is a translation, not a violation to be cut down to one word', () => {
+    expect(safeGodTranslation('God knows what he did to her.', 'لا أحد يعلم ما فعله بها.')).toBe('لا أحد يعلم ما فعله بها.');
+    expect(safeGodTranslation('God knows what he did to her.', 'الرب يعلم ما فعله بها.')).toBe('الحاكم يعلم ما فعله بها.');
+  });
 });

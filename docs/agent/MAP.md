@@ -219,7 +219,7 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `LetterStyleProbe.kt` ~500L — exports: LetterInk, LetterStyleProbe
 - `Masks.kt` ~350L — exports: ByteMask, PackedMask
 - `MissingTextSweep.kt` ~50L — exports: MissingTextSweep
-- `ModelStore.kt` ~250L — exports: ModelStore, ModelDownload
+- `ModelStore.kt` ~300L — exports: ModelStore, ModelDownload
 - `Ocr.kt` ~100L — exports: OcrLine, OcrResult, LineRead, LatinOcr
 - `OcrRecovery.kt` ~30L — exports: OcrRecovery
 - `Ort.kt` ~250L — exports: Ort, RgbImage
@@ -232,7 +232,7 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `QuickEyes.kt` ~300L — exports: QuickEyes
 - `QuickInk.kt` ~700L — exports: QuickInk, Veil
 - `QuickPage.kt` ~150L — exports: MaskBlob, QuickRegion, QuickPage, PagePixels
-- `QuickReader.kt` ~500L — exports: QuickReader
+- `QuickReader.kt` ~750L — exports: QuickReader
 - `QuickRegions.kt` ~150L — exports: QuickRegions
 - `QuickSeam.kt` ~200L — exports: QuickSeam
 - `QuickStrip.kt` ~40L — exports: QuickStrip
@@ -575,8 +575,13 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `lettering-packs.js` ~10L — مولَّد من tools/translation/fonts/packs.json بأداة build.py: لا يُحرَّر باليد. النسخة نفسها في manifest.jso… — exports: FACES, PACKS, GENRES, CALM, FALLBACK, DIALOGUE_FACES — tests: lettering.test.js, reader-bubbles.test.js
 - `lettering.js` ~800L — الخطّاط على الشاشة (العقد 5): من أسلوب الأصل (`region.style` من بكسلاته)، ونبرة المشهد (`mood`)، وحزمة العمل — exports: packs, packFor, packId, VOICE_GROUPS, VOICE_SIZE, withVoices, MOODS, polish +19 — tests: lettering.test.js, translate-saved.test.js, translate-settings.test.js
 - `local-media.js` ~200L — VANTARA Local Media Vault — تخزين دائم للصور والـGIF المتحركة في IndexedDB. — exports: LOCAL_MEDIA_PREFIX, isLocalMediaRef, putLocalMedia, getCachedLocalMediaUrl, resolveLocalMedia, bindLocalMediaSrc, preloadLocalMedia, deleteLocalMedia — tests: residency-ten-of-ten.test.js
+<<<<<<< HEAD
 - `luna-core.js` ~1.4kL — نواة Luna المشتركة: البرومبت، المخطط، محلّل البث، وقواعد التصحيح. يعمل بها الخادم — exports: LUNA_MODEL, LUNA_RESPONSES_URL, LUNA_PRICE_PER_M, LUNA_EFFORTS, LUNA_KINDS, leftOf, LUNA_MOODS, LUNA_TERM_KINDS +53 — tests: luna-core.test.js
 - `luna-device.js` ~300L — الترجمة بمفتاح «هذا الجهاز» (العقد 4): النداء من الطبقة الأصلية إلى OpenAI مباشرة، ولا يمر على أي خادم — exports: deviceSpendKey, createDeviceStream — tests: luna-device.test.js
+=======
+- `luna-core.js` ~1.5kL — نواة Luna المشتركة: البرومبت، المخطط، محلّل البث، وقواعد التصحيح. يعمل بها الخادم — exports: LUNA_MODEL, LUNA_RESPONSES_URL, LUNA_PRICE_PER_M, LUNA_EFFORTS, LUNA_KINDS, leftOf, LUNA_MOODS, LUNA_TERM_KINDS +54 — tests: luna-core.test.js
+- `luna-device.js` ~250L — الترجمة بمفتاح «هذا الجهاز» (العقد 4): النداء من الطبقة الأصلية إلى OpenAI مباشرة، ولا يمر على أي خادم — exports: deviceSpendKey, createDeviceStream — tests: luna-device.test.js
+>>>>>>> next/tr-eye
 - `manga-alias-store.js` ~350L — ذاكرة الأسماء البديلة لأعمال المانجا: مفتاح العمل ← أسماؤه الأخرى. — exports: storageFailures, flushLearned, loadAliases, twinsAt, setTwinAliases, aliasMap, learnAliases, learnAliasesOf +19 — tests: catalogue-open.test.js, chapter-store.test.js, library-index.test.js, list-at-rest.test.js +9
 - `manga-aliases.js` ~60L — الأسماء البديلة لعمل مانجا كما يكتبها مصدره — أساس الهوية الواحدة. — exports: splitNames, aliasesFromText, aliasesFromDoc — tests: manga-identity.test.js
 - `manga-art.js` ~100L — غلاف عمل المانجا وبنره في صفحة العمل: يُحسم كله في الخفاء ثم يظهر مرة واحدة، فلا يتبدل غلاف أو بنر أمام الق… — exports: BANNER_MIN_WIDTH, BANNER_MIN_RATIO, GIF_MIN_WIDTH, SOURCE_MARGIN, cachedArt, rememberArt, _resetArt, artScore +4 — tests: manga-art.test.js

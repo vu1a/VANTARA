@@ -30,37 +30,41 @@ internal object QuickReader {
     }
 
     /** حبر كل صندوق نص وأسطره. صندوقان لجملة واحدة في الورق نفسه يُدمجان قبل القراءة. */
-    fun drafts(img: RgbImage, dets: List<Detection>): List<Draft> {
-        val all = joined(img, dets); if (all.none { it.det.text.isNotEmpty() }) return all
+    fun drafts(img: RgbImage, dets: List<Detection>, beside: List<Box> = emptyList()): List<Draft> {
+        val all = joined(img, dets, beside); if (all.none { it.det.text.isNotEmpty() }) return all
         // سطران عُرفا وصارا جملة يمتدان على ما بينهما: ما أثبتته القراءة وحدها وصار داخلهما جزء منهما، لا منطقة ثانية فوقهما تُسقط الاثنتين
         val sure = all.filter { it.det.text.isEmpty() }.map { d -> d.ink.lines.fold(d.det.box) { a, b -> a.union(b) } }
         return all.filter { o -> o.det.text.isEmpty() || sure.none { it.contains(o.det.box) > 0.3f } }
     }
 
-    private fun joined(img: RgbImage, dets: List<Detection>): List<Draft> {
-        val holders = dets.filter { it.label == "bubble" && it.score >= 0.30f }
-        fun make(d: Detection, others: List<Box>): Draft {
-            val holder = holders.filter { it.box.contains(d.box) >= 0.8f }.minByOrNull { it.box.area }
-            var ink = QuickInk.of(img, d.box, window(d.box, holder?.box), others, holder != null || d.label == "text_bubble")
-            if (holder == null) {
-                val whole = QuickInk.reach(img, d.box, ink, others)
-                // فوق الورق يكفي ما فيه؛ إلا جملة تعبر إطار اللوحة إلى ما بعده: الكاشف يقصّها عنده، فيبقى آخرها بالإنجليزية
-                if (whole.area > d.box.area * 1.08f && (ink.paper == null || beyond(ink, d.box, whole))) {
-                    val more = QuickInk.of(img, whole, window(whole, null), others, d.label == "text_bubble")
-                    if (more.lines.size >= ink.lines.size) return Draft(d.copy(box = if (more.tone != null) more.lines.reduce { a, b -> a.union(b) } else whole), null, more)
-                }
+    /** صندوق نص إلى حبره وأسطره، في فقاعته إن كانت له. [others]: نصوص غيره. */
+    private fun draft(img: RgbImage, d: Detection, holders: List<Detection>, others: List<Box>): Draft {
+        val holder = holders.filter { it.box.contains(d.box) >= 0.8f }.minByOrNull { it.box.area }
+        val ink = QuickInk.of(img, d.box, window(d.box, holder?.box), others, holder != null || d.label == "text_bubble")
+        if (holder == null) {
+            val whole = QuickInk.reach(img, d.box, ink, others)
+            // فوق الورق يكفي ما فيه؛ إلا جملة تعبر إطار اللوحة إلى ما بعده: الكاشف يقصّها عنده، فيبقى آخرها بالإنجليزية
+            if (whole.area > d.box.area * 1.08f && (ink.paper == null || beyond(ink, d.box, whole))) {
+                val more = QuickInk.of(img, whole, window(whole, null), others, d.label == "text_bubble")
+                if (more.lines.size >= ink.lines.size) return Draft(d.copy(box = if (more.tone != null) more.lines.reduce { a, b -> a.union(b) } else whole), null, more)
             }
-            // فوق المتدرّج لا ورق يحدّ العربي: مكانه الأسطر نفسها، لا صندوق كاشف قد يخرج عن الفقاعة
-            return Draft(if (ink.tone != null) d.copy(box = ink.lines.reduce { a, b -> a.union(b) }) else d, holder, ink)
         }
+        // فوق المتدرّج لا ورق يحدّ العربي: مكانه الأسطر نفسها، لا صندوق كاشف قد يخرج عن الفقاعة
+        return Draft(if (ink.tone != null) d.copy(box = ink.lines.reduce { a, b -> a.union(b) }) else d, holder, ink)
+    }
+    private fun holders(dets: List<Detection>) = dets.filter { it.label == "bubble" && it.score >= 0.30f }
+
+    private fun joined(img: RgbImage, dets: List<Detection>, beside: List<Box>): List<Draft> {
+        val holders = holders(dets)
+        fun make(d: Detection, others: List<Box>) = draft(img, d, holders, others)
         var texts = halves(Regions.mergeTextBoxes(dets).filter { it.score >= Regions.MIN_SCORE })
-        var out = texts.map { d -> make(d, texts.filter { it !== d }.map { it.box }) }
+        var out = texts.map { d -> make(d, texts.filter { it !== d }.map { it.box } + beside) }
         repeat(3) {
             val pair = out.indices.firstNotNullOfOrNull { i -> (i + 1 until out.size).firstOrNull { sameSentence(out[i], out[it]) }?.let { i to it } } ?: return out
             val a = out[pair.first].det; val b = out[pair.second].det
             val joined = Detection(a.box.union(b.box), maxOf(a.score, b.score), if (a.score >= b.score) a.label else b.label)
             texts = texts.filter { it !== a && it !== b } + joined
-            out = out.filterIndexed { i, _ -> i != pair.first && i != pair.second } + make(joined, texts.filter { it !== joined }.map { it.box })
+            out = out.filterIndexed { i, _ -> i != pair.first && i != pair.second } + make(joined, texts.filter { it !== joined }.map { it.box } + beside)
         }
         return out
     }
@@ -110,11 +114,11 @@ internal object QuickReader {
     }
 
     class Read(val lines: List<OcrLine>, val confidence: Float, val failed: Int, val retried: Int) {
-        val text get() = lines.filter { it.text.isNotEmpty() }.joinToString(" ") { it.text }
+        val text get() = flow(lines.filter { it.text.isNotEmpty() }.map { it.box to it.text })
     }
 
-    /** قارئان: [fast] صغير لكل الأسطر، و[careful] (المعتمد سابقًا) لما شُكّ فيه وحده. */
-    class Readers(val fast: LatinOcr, val careful: LatinOcr)
+    /** قارئان: [fast] صغير لكل الأسطر، و[careful] (المعتمد سابقًا) لما شُكّ فيه وحده. و[eye]: العين الثانية على الصفحة. */
+    class Readers(val fast: LatinOcr, val careful: LatinOcr, val eye: LineEye? = LineEye.shared())
 
     /** سطر لا يُعاد: كل حرف فيه موثوق. */
     private fun sure(r: LineRead) = r.text.isNotBlank() && r.weakest >= SURE_CHAR && r.confidence >= 0.9f
@@ -152,7 +156,7 @@ internal object QuickReader {
             val ls = drafts[i].ink.lines.mapIndexed { k, b -> OcrLine(b, out[i][k]!!.text, out[i][k]!!.confidence) }
             val bad = ls.count { it.text.isBlank() || it.confidence < Regions.MIN_OCR_CONF }; val told = drafts[i].det.text
             // كلمة مائلة قُرئت حين أُثبتت ولا تُقرأ سطرًا مستويًا: قراءتها معها، فلا تُرسل صورةً ولا يشك حارس المسح أنها رسم
-            if (told.isNotEmpty() && (ls.isEmpty() || bad > 0)) Read(listOf(OcrLine(if (ls.isEmpty()) drafts[i].det.box else ls.map { it.box }.reduce { a, b -> a.union(b) }, told, drafts[i].det.score)), drafts[i].det.score, 0, retried[i])
+            if (told.isNotEmpty() && (ls.isEmpty() || bad > 0 || ls.minOf { it.confidence } < READ_FAINT || letters(ls.joinToString("") { it.text }) < letters(told))) Read(listOf(OcrLine(if (ls.isEmpty()) drafts[i].det.box else ls.map { it.box }.reduce { a, b -> a.union(b) }, told, drafts[i].det.score)), drafts[i].det.score, 0, retried[i])
             else Read(ls, if (ls.isEmpty() || bad > 0) 0f else ls.map { it.confidence }.average().toFloat(), bad, retried[i])
         }
     }
@@ -232,12 +236,133 @@ internal object QuickReader {
         return px[px.size / 4]
     }
 
+    private val ENTRY = Regex("^[^:]{2,28}:\\s*\\S|[+x×]\\s?\\d[\\d.,]*%?$")
+    /**
+     * جملة واحدة على أسطر، أم قائمة كل سطر منها بند («الاسم: كذا» تحتها «القوة: 42»)؟ نافذة الحالة تبقى أسطرًا منفصلة كما صفّها صاحبها، فلا تصير فقرة
+     * تنكسر في وسط بند. سطر يكمل بندًا ملأ سطره يلتحق به.
+     */
+    internal fun flow(rows: List<Pair<Box, String>>): String {
+        val hits = rows.count { ENTRY.containsMatchIn(it.second) }
+        if (hits < 2 || hits * 2 < rows.size) return rows.joinToString(" ") { it.second }
+        val wide = rows.maxOf { it.first.w }; val out = StringBuilder(rows[0].second)
+        for (k in 1 until rows.size) out.append(if (!ENTRY.containsMatchIn(rows[k].second) && rows[k - 1].first.w > wide * 0.88f && rows[k].second.first().isLowerCase()) ' ' else '\n').append(rows[k].second)
+        return out.toString()
+    }
+
+    /** أتُقرأ هنا، أم تقرؤها Luna من صورتها، أم لا كلام فيها. */
+    private fun verdict(img: RgbImage, d: Draft, read: Read, dy: Int, pageH: Int): QuickEyes.Verdict {
+        val k = d.ink; val b = d.det.box
+        return when {
+            // قُرئت من أسطرها كما كُتبت، مائلة أو قائمة: لا تُعاد قراءتها سطرًا مستويًا ولا تُرسل صورتها
+            d.det.text.isNotEmpty() && read.text == d.det.text -> QuickEyes.Verdict.ENGLISH
+            read.lines.none { l -> l.text.any { it.isLetterOrDigit() } } && (dy == 0 && b.y1 <= 3 && QuickEyes.hollow(img, b, true) || dy + img.height >= pageH && b.y2 >= img.height - 3 && QuickEyes.hollow(img, b, false)) -> QuickEyes.Verdict.NOTHING
+            k.paper == null && k.tone == null && QuickEyes.partial(k.lines, b) -> QuickEyes.Verdict.EYES
+            else -> QuickEyes.judge(read.lines, k.paper != null && QuickInk.onlyDots(k.ink), d.holder != null)
+        }
+    }
+
+    /**
+     * ما كاد يُرسل صورةً إلى Luna يُقرأ مرة ثانية من أسطر العين الثانية: بميلها، ومن الصورة كما هي لا من الحبر المعزول، ثم تُجمع القراءتان سطرًا سطرًا
+     * ([agreed]). كان ربع الكلام الإنجليزي الواضح يذهب في نداء ثانٍ بصورته لأن ظفيرة شعر أو رأس فقاعة عُدّت سطرًا لا يُقرأ، فإن تعثر ذلك النداء أو
+     * سكت عنها بقيت فقاعة إنجليزية وجاراتها بالعربية (228 صفحة: 312 منطقة على 143 صفحة).
+     */
+    private fun reread(img: RgbImage, dets: List<Detection>, drafts: List<Draft>, reads: List<Read>, lines: List<TextLine>, ocr: Readers, dy: Int, pageH: Int): Pair<List<Draft>, List<Read>> {
+        if (lines.isEmpty()) return drafts to reads
+        val outD = drafts.toMutableList(); val outR = reads.toMutableList(); val split = HashSet<Int>()
+        val verdicts = drafts.indices.map { verdict(img, drafts[it], reads[it], dy, pageH) }
+        // صفحة أغلب كلامها إنجليزي مقروء: كلمتها القصيرة إنجليزية. وفي صفحة كورية «왜?» تُقرأ «H?» بثقة 0.99
+        val latin = drafts.indices.filter { verdicts[it] == QuickEyes.Verdict.ENGLISH }.sumOf { letters(reads[it].text) } >= 16
+        val asked = drafts.indices.filter { verdicts[it] == QuickEyes.Verdict.EYES }.mapNotNull { i ->
+            val b = drafts[i].det.box; val pad = maxOf(4, drafts[i].ink.glyphHeight / 3); val wide = Box(b.x1 - pad, b.y1 - pad, b.x2 + pad, b.y2 + pad)
+            val near = lines.filter { wide.contains(it.box) > 0.6f }
+            // قطعة داخل سطر أكبر رأته العين أيضًا ليست سطرًا
+            val own = near.filter { l -> near.none { o -> o !== l && within(l, o) } }
+            if (own.isEmpty()) null else i to grouped(own).sortedBy { g -> g.minOf { it.box.y1 } }.map { rows(it) }
+        }.map { (i, gs) -> Triple(i, gs, gs.map { g -> g.map { r -> r.map { l -> pool.submit(Callable { told(img, l, ocr) }) } } }) }
+        for ((i, groups, futures) in asked) {
+            val d = drafts[i]; val said = futures.map { g -> g.map { r -> r.map { it.result() } } }
+            fun boxOf(g: List<List<TextLine>>) = g.flatten().map { it.box }.reduce { a, c -> a.union(c) }
+            val all = agreed(reads[i].lines, groups.flatten(), said.flatten(), latin, d.holder != null)
+            if (all != null) {
+                val boxes = d.ink.lines.ifEmpty { listOf(boxOf(groups.flatten())) }
+                outD[i] = Draft(d.det.copy(text = all.first), d.holder, d.ink); outR[i] = Read(boxes.mapIndexed { k, x -> OcrLine(x, if (k == 0) all.first else "", all.second) }, all.second, 0, reads[i].retried + 1); continue
+            }
+            if (groups.size < 2) continue
+            // صندوق واحد ضمّ كلامين متباعدين (اسم الطلب وسعره): يُقرأ كلٌّ وحده، وما بقي منهما بلا قراءة يُرسل وحده لا هو وجاره
+            val each = groups.indices.map { g -> val b = boxOf(groups[g]); agreed(reads[i].lines.filter { b.contains(it.box) > 0.5f }, groups[g], said[g], latin, d.holder != null) }
+            if (each.all { it == null }) continue
+            split.add(i); val boxes = groups.map(::boxOf)
+            for (g in groups.indices) { if (each[g] == null && groups.indices.any { o -> o != g && each[o] != null && boxes[o].contains(boxes[g]) > 0.6f }) continue
+                if (each[g] == null && groups[g].flatten().let { ls -> ls.maxOf { it.score } < 0.6f || ls.sumOf { it.w.toDouble() } < ls.maxOf { it.h } * 1.2f }) continue
+                val x = draft(img, d.det.copy(box = boxes[g], text = each[g]?.first ?: ""), holders(dets), boxes.filterIndexed { k, _ -> k != g } + drafts.filterIndexed { k, _ -> k != i }.map { it.det.box })
+                outD.add(x); outR.add(if (each[g] == null) Read(emptyList(), 0f, 1, 0) else read(img, listOf(x), ocr).single()) }
+        }
+        if (split.isNotEmpty()) return outD.filterIndexed { k, _ -> k !in split } to outR.filterIndexed { k, _ -> k !in split }
+        return outD to outR
+    }
+
+    /**
+     * محاسبة الصفحة قبل أن تخرج: كل سطر رأته العين الثانية قطعًا له منطقة قرأته، أو يُقرأ الآن. الكاشف يضم عنوان نافذة النظام إلى متنها في صندوق
+     * واحد ثم يُعزل الحبر بلون واحد فيسقط العنوان، ويقف أحيانًا دون أول سطر من جملة مائلة: كان ذلك يضيع بعد الكشف بلا أثر في أي مكان.
+     */
+    private fun account(img: RgbImage, dets: List<Detection>, drafts: List<Draft>, reads: List<Read>, lines: List<TextLine>, known: List<Left>, ocr: Readers, dy: Int, pageH: Int): Triple<List<Draft>, List<Read>, List<Left>> {
+        fun has(i: Int, l: TextLine): Boolean {
+            val d = drafts[i]; val told = d.det.text.isNotEmpty() && reads[i].text == d.det.text
+            if (told || d.ink.lines.isEmpty() || verdict(img, d, reads[i], dy, pageH) != QuickEyes.Verdict.ENGLISH) return d.det.box.contains(l.box) > 0.4f
+            val g = maxOf(3, d.ink.glyphHeight / 4); val x = l.cx.toInt(); val y = l.cy.toInt()
+            return d.ink.lines.any { b -> x >= b.x1 - g && x < b.x2 + g && y >= b.y1 - g && y < b.y2 + g || b.contains(l.box) > 0.4f }
+        }
+        // سطر ضاع من جملة قُرئت وسُلّمت يصير منطقة بجانبها، لا تغييرًا لها
+        val open = lines.filter { l -> l.score >= 0.6f && l.h >= 9 && known.none { it.box.contains(l.box) > 0.5f } && drafts.indices.none { has(it, l) } }
+        if (open.isEmpty()) return Triple(drafts, reads, emptyList())
+        val outD = drafts.toMutableList(); val outR = reads.toMutableList(); val holders = holders(dets); val u = unseen(img, open, emptyList(), ocr)
+        for (d in u.found) { val x = draft(img, d, holders, outD.map { it.det.box }); outD.add(x); outR.add(read(img, listOf(x), ocr).single()) }
+        return Triple(outD, outR, u.left)
+    }
+
+    /**
+     * قراءتان لكلام واحد: [first] من الحبر المعزول، و[again] من الصورة نفسها سطرًا سطرًا ([rows]، وقراءة قطعها [again]). لكل سطر أوثقهما، والحروف المتفقة شاهد على ضعف الثقة
+     * («EH...»). سطر من الأولى لم تره العين الثانية ولم يُقرأ رسمٌ لا كلام. وسطر رأته ولم يقرأه أحد يُبطل الكل: تقرؤه Luna، ولا يُترجم كلام ناقص.
+     */
+    internal fun agreed(first: List<OcrLine>, rows: List<List<TextLine>>, again: List<List<LineRead>>, latin: Boolean, bubble: Boolean): Pair<String, Float>? {
+        class Row(val y: Float, val text: String, val sure: Float, val box: Box)
+        fun plain(s: String) = s.filter { it.isLetterOrDigit() }.uppercase()
+        val whole = rows.map { r -> r.map { it.box }.reduce { a, c -> a.union(c) } }; val tall = rows.flatten().map { it.h }.sorted(); val size = tall[tall.size / 2]
+        fun shared(a: Box, b: Box): Int { val w = minOf(a.x2, b.x2) - maxOf(a.x1, b.x1); val h = minOf(a.y2, b.y2) - maxOf(a.y1, b.y1); return if (w > 0 && h > 0.4f * minOf(a.h, b.h)) w * h else 0 }
+        // كل سطر من القراءة الأولى لصف واحد: أكثر ما يشترك معه
+        val of = first.associateWith { f -> whole.indices.maxByOrNull { shared(f.box, whole[it]) }?.takeIf { shared(f.box, whole[it]) > 0 } }
+        val out = ArrayList<Row>()
+        for ((k, r) in rows.withIndex()) {
+            val m = first.filter { of[it] == k && it.text.isNotBlank() }.sortedBy { it.box.x1 }; val said = again[k].withIndex().filter { (j, x) -> x.text.isNotBlank() && (x.confidence >= READ_LINE || r[j].w * r[j].h > size * size * 0.8f) }.map { it.value }
+            // سطران من القراءة الأولى على صف واحد: الصف نفسه قُرئ مرتين
+            val twice = m.size > 1 && m.sumOf { it.box.w } > whole[k].w * 1.15f
+            val a = LineRead(m.joinToString(" ") { it.text }, if (m.isEmpty() || twice) 0f else m.minOf { it.confidence }, 0f); val b = LineRead(said.joinToString(" ") { it.text }, if (said.isEmpty()) 0f else said.minOf { it.confidence }, 0f)
+            val same = plain(a.text).isNotEmpty() && plain(a.text) == plain(b.text); val level = Math.abs(r.maxBy { it.w }.angle) < 3
+            // سطر رأته العين قطعًا بلا أطرافه: قراءته كاملًا أولى
+            val best = if (!level || b.confidence >= a.confidence && letters(b.text) >= letters(a.text) * 0.8f || a.confidence < 0.8f && b.confidence > a.confidence) b else a
+            val sure = if (same) maxOf(best.confidence, 0.9f) else best.confidence
+            if (best.text.isBlank() || sure < READ_LINE) { if (r.maxOf { it.score } < 0.6f || r.maxOf { it.h } < size * 0.5f || r.sumOf { it.w.toDouble() } < size * 0.8f) continue else return null }
+            // حرف وحده في صفه وليس كلمة ولا اتفقت عليه القراءتان: ظل أو زاوية
+            if (!same && rows.size > 1 && plain(best.text).length == 1 && !QuickEyes.said(best.text)) continue
+            out.add(Row((whole[k].y1 + whole[k].y2) / 2f, best.text, sure, whole[k]))
+        }
+        // سطر قرأته الأولى وفات الثانية: «؟» وحدها تحت الجملة
+        for (f in first) if (of[f] == null && f.confidence >= 0.85f && f.text.isNotBlank() && (letters(f.text) > 1 || f.text.any { it in "?!" } && letters(f.text) == 0)) {
+            val at = (f.box.y1 + f.box.y2) / 2f; out.add(out.indexOfFirst { it.y > at + size * 0.3f }.let { if (it < 0) out.size else it }, Row(at, f.text, f.confidence, f.box)) }
+        if (out.isEmpty()) return null
+        val text = flow(out.map { it.box to it.text }).trim(); val sure = (out.sumOf { it.sure.toDouble() * it.text.length } / out.sumOf { it.text.length }).toFloat(); val n = text.count { it.isLetter() }
+        return when {
+            // رقم في فقاعة كلام يُقال، وعلامات وحدها ليست كلامًا يُرسل صورةً
+            n == 0 -> if (latin && bubble && text.any { it.isDigit() } && sure >= 0.9f) text to sure else null
+            !QuickEyes.worded(text) || out.any { r -> r.text.any { it.isLetter() } && !QuickEyes.fills(OcrLine(r.box, r.text, r.sure)) } -> null
+            n < 6 -> if (sure >= (if (latin) READ_FAINT else 0.97f) && QuickEyes.said(text)) text to sure else null
+            else -> if (sure >= READ_FAINT) text to sure else null
+        }
+    }
+
     /** [dy]: موضع الشريحة في الصفحة. المعرّف من موضع الصندوق في الصفحة كلها. */
     fun regions(img: RgbImage, pageHash: String, pageW: Int, pageH: Int, drafts: List<Draft>, reads: List<Read>, dy: Int = 0): List<QuickRegion> {
-        val verdicts = drafts.indices.map { i -> val k = drafts[i].ink; val b = drafts[i].det.box
-            if (reads[i].lines.none { l -> l.text.any { it.isLetterOrDigit() } } && (dy == 0 && b.y1 <= 3 && QuickEyes.hollow(img, b, true) || dy + img.height >= pageH && b.y2 >= img.height - 3 && QuickEyes.hollow(img, b, false))) QuickEyes.Verdict.NOTHING
-            else if (k.paper == null && k.tone == null && QuickEyes.partial(k.lines, drafts[i].det.box)) QuickEyes.Verdict.EYES
-            else QuickEyes.judge(reads[i].lines, k.paper != null && QuickInk.onlyDots(k.ink), drafts[i].holder != null) }
+        val verdicts = drafts.indices.map { verdict(img, drafts[it], reads[it], dy, pageH) }
         val layouts = drafts.indices.map { i -> if (verdicts[i] == QuickEyes.Verdict.EYES) drafts[i].ink.let { QuickEyes.layout(it.ink, it.x0, it.y0, it.glyphHeight) } else null }
         val styles = styles(img, drafts, reads, verdicts, layouts)
         return drafts.indices.map { i ->
@@ -276,6 +401,8 @@ internal object QuickReader {
 
     private fun kind(d: Draft) = if (d.ink.paper != null && (d.holder != null || d.det.label == "text_bubble")) "speech" else if (d.holder != null) "narration" else "free"
 
+    /** وسط [b] داخلي. */
+    private fun Box.middle(b: Box): Boolean { val x = (b.x1 + b.x2) / 2; val y = (b.y1 + b.y2) / 2; return x in x1 until x2 && y in y1 until y2 }
     private fun Box.down(dy: Int) = if (dy == 0) this else Box(x1, y1 + dy, x2, y2 + dy)
 
     /**
@@ -304,35 +431,219 @@ internal object QuickReader {
         return out
     }
 
+    // ── العين الثانية ──
+
+    /** ما رأته عين ولم يصر منطقة، ولماذا: لا مكتوب يُترك صامتًا. [why]: `unread` كتابة لا يقرؤها الجهاز، `mark` علامات وحدها، `number` أرقام وحدها. */
+    class Left(val box: Box, val score: Float, val why: String, val text: String = "") { fun down(dy: Int) = if (dy == 0) this else Left(box.down(dy), score, why, text) }
+    class Unseen(val found: List<Detection>, val left: List<Left>)
+
+    /** أسطر متتالية من كلام واحد: بميل واحد وحجم متقارب، متلاصقة على سطرها أو تحت بعضها. */
+    internal fun blocks(lines: List<TextLine>): List<List<TextLine>> = grouped(lines).map { rows(it).flatten() }
+
+    /** سطور الكلام على محوره نفسه: سطرًا بعد سطر، وقطع كل سطر من يساره. */
+    internal fun rows(lines: List<TextLine>): List<List<TextLine>> {
+        val t = Math.toRadians(lines.maxBy { it.w }.angle.toDouble()); val c = Math.cos(t); val s = Math.sin(t); val out = ArrayList<MutableList<TextLine>>()
+        for (l in lines.sortedBy { it.cy * c - it.cx * s }) { val row = out.lastOrNull(); if (row != null && Math.abs((l.cy - row[0].cy) * c - (l.cx - row[0].cx) * s) <= l.h * 0.45f) row.add(l) else out.add(arrayListOf(l)) }
+        return out.map { r -> r.sortedBy { it.cx * c + it.cy * s } }
+    }
+
+    private fun grouped(lines: List<TextLine>): List<List<TextLine>> {
+        fun tilt(a: TextLine, b: TextLine) = Math.abs(a.angle - b.angle).let { minOf(it, 180 - it) }
+        fun near(a: TextLine, b: TextLine): Boolean {
+            if (maxOf(a.h, b.h) > minOf(a.h, b.h) * 1.7f) return false
+            val lead = if (a.w >= b.w) a else b; val short = minOf(a.w, b.w) < minOf(a.h, b.h) * 2.5f
+            if (tilt(a, b) > if (short) 30 else 12) return false
+            val t = Math.toRadians(lead.angle.toDouble()); val c = Math.cos(t); val s = Math.sin(t); val dx = (b.cx - a.cx).toDouble(); val dy = (b.cy - a.cy).toDouble()
+            val along = Math.abs(dx * c + dy * s); val off = Math.abs(dy * c - dx * s); val h = (a.h + b.h) / 2; val gap = along - (a.w + b.w) / 2
+            return off <= h * 0.45f && gap <= h * 1.1f || off <= h * 1.55f && -gap >= minOf(a.w, b.w) * 0.3f
+        }
+        val group = IntArray(lines.size) { it }
+        fun root(i: Int): Int { var k = i; while (group[k] != k) k = group[k]; return k }
+        for (i in lines.indices) for (j in i + 1 until lines.size) if (near(lines[i], lines[j])) group[root(j)] = root(i)
+        return lines.indices.groupBy { root(it) }.values.map { g -> g.map { lines[it] } }
+    }
+
+    /** وسط [a] داخل مستطيل [b] بميله: قطعة منه رأتها العين مرة ثانية، لا سطر تحته. */
+    private fun within(a: TextLine, b: TextLine): Boolean {
+        val t = Math.toRadians(b.angle.toDouble()); val c = Math.cos(t); val s = Math.sin(t); val dx = (a.cx - b.cx).toDouble(); val dy = (a.cy - b.cy).toDouble()
+        return a.w * a.h < b.w * b.h && Math.abs(dx * c + dy * s) < b.w * 0.45f && Math.abs(dy * c - dx * s) < b.h * 0.35f
+    }
+
+    /** السطر كما كُتب: مستويًا، أو مائلًا، أو على جنبه، أو حرفًا تحت حرف. */
+    private fun told(img: RgbImage, l: TextLine, ocr: Readers): LineRead {
+        fun both(c: RgbImage): LineRead { val a = ocr.fast.recognizeRaw(c); if (sure(a)) return a; val b = ocr.careful.recognizeRaw(c); return if (b.confidence >= a.confidence || letters(b.text) > letters(a.text) && b.confidence >= 0.8f) b else a }
+        val upright = Math.abs(l.angle) < 50
+        if (upright) return both(if (Math.abs(l.angle) < 2.5f) img.crop(l.box.x1, l.box.y1, l.box.x2, l.box.y2) else img.level(l))
+        val side = listOf(0, 180).map { both(img.level(l, it)) }.maxBy { it.confidence }
+        if (side.confidence >= 0.9f && letters(side.text) >= 2) return side
+        val stacked = QuickInk.stack(img, l.box)?.let { both(it) } ?: return side
+        return if (stacked.confidence > side.confidence) stacked else side
+    }
+
+    /**
+     * أسطر رأتها العين الثانية ولا يغطيها نص عند الأولى ([covered]): تُجمع كلامًا وتُقرأ. المقروء بثقة يصير منطقة كغيره، فلا يحتاج أن يعرفه كاشف
+     * الفقاعات: «كتابة رآها كاشف أسطر وقرأها قارئ» شاهدان. وما قُرئ بعضه يُترك لحكم [QuickEyes] كاملًا. وما لا يُقرأ يُكتب في السجل بسببه.
+     */
+    fun unseen(img: RgbImage, lines: List<TextLine>, covered: List<Box>, ocr: Readers, limit: Int = 48): Unseen {
+        val free = lines.filter { l -> covered.none { it.contains(l.box) > 0.5f } }.sortedByDescending { it.score }.take(limit)
+        val blocks = blocks(free); val reads = blocks.map { b -> b.map { l -> pool.submit(Callable { told(img, l, ocr) }) } }
+        val found = ArrayList<Detection>(); val left = ArrayList<Left>()
+        for ((k, b) in blocks.withIndex()) {
+            val r = reads[k].map { it.result() }; val box = b.map { it.box }.reduce { a, c -> a.union(c) }; val score = b.maxOf { it.score }
+            val good = r.filter { it.confidence >= READ_LINE && it.text.any(Char::isLetterOrDigit) }; val text = flow(r.indices.filter { r[it] in good }.map { b[it].box to r[it].text }).trim()
+            val mean = if (good.isEmpty()) 0f else (good.sumOf { it.confidence.toDouble() * it.text.length } / good.sumOf { it.text.length }).toFloat()
+            val whole = r.all { it.confidence >= READ_LINE }
+            when {
+                // كلمة واحدة على الأقل مقروءة، وكل السطور مفهومة
+                WORD.containsMatchIn(text) && mean >= READ_FAINT && whole && QuickEyes.worded(text) -> found.add(Detection(box, maxOf(Regions.MIN_SCORE, mean), "text_free", text))
+                WORD.containsMatchIn(text) && good.maxOf { it.confidence } >= READ_FAINT && letters(text) >= 4 -> found.add(Detection(box, Regions.MIN_SCORE, "text_free"))
+                // كتابة لاتينية قطعًا ولم تُفهم: تقرؤها Luna
+                score >= 0.85f && r.any { it.confidence >= 0.6f && letters(it.text) >= 6 && it.text.count(Char::isLetter) >= 6 && QuickEyes.worded(it.text) } -> found.add(Detection(box, Regions.MIN_SCORE, "text_free"))
+                text.isNotEmpty() && whole && text.none(Char::isLetter) -> left.add(Left(box, score, "number", text))
+                r.all { it.confidence >= 0.8f } && r.any { it.text.isNotEmpty() } && text.isEmpty() -> left.add(Left(box, score, "mark", r.joinToString(" ") { it.text }))
+                else -> left.add(Left(box, score, "unread", r.maxBy { it.confidence }.text))
+            }
+        }
+        return Unseen(found, left)
+    }
+    private const val READ_LINE = 0.72f
+    private val WORD = Regex("\\p{L}{2,}")
+
     internal const val READ_FAINT = 0.84f
     private val TILTS = listOf(0, -8, 8)
 
-    /** الصفحة كلها: شرائح بمقاس الملف (لا تصغير)، ثم مناطق بلا تكرار عند حدود الشرائح. */
-    fun page(px: PagePixels, hash: String, det: Detector, ocr: Readers, perf: Perf, sweep: Boolean = true): QuickPage {
-        val all = ArrayList<Pair<Int, QuickRegion>>(); val dets = ArrayList<Detection>()
-        val spans = verticalTiles(px.height, (px.width * 2.2).toInt(), (px.width * 0.35).toInt())
-        perf.count("quickSlices", spans.size)
-        for ((n, span) in spans.withIndex()) {
-            val img = perf.time("quickPixels") { px.window(Box(0, span.first, px.width, span.second)) }
-            val early = if (sweep) pool.submit(Callable { MissingTextSweep.candidates(img, emptyList()) }) else null
-            val seen = perf.time("detect") { det.detect(img) }; var found = seen.sure
-            perf.counts["detectThreads"] = det.threads
+    /**
+     * ما خرج من شريحة. [settled]: معرّفات ما قرأه الكاشف الأول وحده بلا شك: لا تغيّرها العين الثانية ولا الجرد، فقد تكون أُرسلت قبلهما.
+     */
+    class Slice(val n: Int, val regions: List<QuickRegion>, val detections: List<Detection>, val left: List<Left>, val written: List<Left>, val settled: Set<String>)
+
+    /**
+     * شريحة بمقاس الملف. الكاشف والقراءة أولًا، وما لا شك فيه يُسلَّم فورًا ([first]) فلا تنتظر أول فقاعة العين الثانية. ثم تنظر العين حيث يُشك
+     * ([doubts])، وما تجده منطقة جديدة أو قراءة لما لم يُقرأ، لا تغيير لما سُلّم.
+     */
+    fun slice(px: PagePixels, hash: String, n: Int, span: Pair<Int, Int>, det: Detector, ocr: Readers, perf: Perf, sweep: Boolean = true, first: ((List<QuickRegion>) -> Unit)? = null): Slice {
+        val dy = span.first; val img = perf.time("quickPixels") { px.window(Box(0, span.first, px.width, span.second)) }
+        perf.count("quickSlices")
+        val eye = if (sweep) ocr.eye else null
+        // حبر يشبه الحروف، بالبكسلات وحدها، بجانب الكشف: يدل العين أين تنظر. وبلا ملف العين يُقرأ هو نفسه كما كان
+        val early = if (sweep) pool.submit(Callable { MissingTextSweep.candidates(img, emptyList()) }) else null
+        val seen = perf.time("detect") { det.detect(img) }
+        perf.counts["detectThreads"] = det.threads
+        Ort.checkBudget()
+        val inked = early?.let { perf.time("missingSweep") { it.result() } } ?: emptyList()
+        var found = seen.sure
+        if (sweep && eye == null) found = found + perf.time("missingOcr") { Ort.reading { missed(img, inked, seen, ocr) } }.also { perf.count("missingConfirmed", it.size) }
+        if (eye == null) found = found + MissingTextSweep.holderFallbacks(found)
+        var drafts = perf.time("quickInk") { drafts(img, found) }; var reads = perf.time("quickOcr") { Ort.reading { read(img, drafts, ocr) } }
+        fun pack() = perf.time("quickPack") { regions(img, hash, px.width, px.height, drafts, reads, dy) }
+        val left = ArrayList<Left>(); var written = emptyList<Left>(); var settled = emptySet<String>()
+        if (eye != null) {
+            // كلام واحد رآه الكاشف بصندوقين: واحد، قبل أن يُسلَّم
+            echoes(drafts.indices.map { i -> Said(drafts[i].ink.lines.fold(drafts[i].det.box) { a, b -> a.union(b) }, reads[i].text, drafts[i].ink.lines) }).takeIf { it.isNotEmpty() }?.let { twice -> drafts = drafts.filterIndexed { i, _ -> i !in twice }; reads = reads.filterIndexed { i, _ -> i !in twice } }
+            settled = drafts.indices.filter { verdict(img, drafts[it], reads[it], dy, px.height) == QuickEyes.Verdict.ENGLISH }.mapTo(HashSet()) { Regions.stableId(hash, drafts[it].det.box.down(dy), px.width, px.height) }
+            first?.invoke(pack().filter { it.id in settled })
+            val where = doubts(img, seen, inked, drafts, reads, dy, px.height); perf.count("eyeArea", where.sumOf { it.last - it.first + 1 } * 100 / img.height)
+            val lines = if (where.isEmpty()) emptyList() else perf.time("eye") { eye.lines(img, where) }
             Ort.checkBudget()
-            if (early != null) {
-                val candidates = perf.time("missingSweep") { early.result() }
-                val extra = perf.time("missingOcr") { Ort.reading { missed(img, candidates, seen, ocr) } }
-                perf.count("missingConfirmed", extra.size)
-                found = found + extra
+            written = lines.filter { it.score >= 0.6f && it.h >= 9 }.map { Left(it.box.down(dy), it.score, "lost") }
+            val texts = seen.sure.filter { it.label.startsWith("text") && it.score >= Regions.MIN_SCORE }.map { it.box }
+            val extra = perf.time("missingOcr") { Ort.reading { val u = unseen(img, lines, texts, ocr); left.addAll(u.left); u.found + missed(img, emptyList(), Detector.Seen(seen.sure + u.found, seen.faint), ocr) } }
+            perf.count("missingConfirmed", extra.size)
+            val more = extra + MissingTextSweep.holderFallbacks(found + extra); val before = drafts.size
+            if (more.isNotEmpty()) {
+                // ما أثبتته القراءة وحدها وصار داخل جملة قُرئت كاملة جزء منها، لا منطقة فوقها
+                val sure = drafts.map { d -> d.ink.lines.fold(d.det.box) { a, b -> a.union(b) } }
+                val fresh = perf.time("quickInk") { drafts(img, holders(found) + more, sure) }.filter { o -> o.det.text.isEmpty() || sure.none { it.contains(o.det.box) > 0.3f } }
+                reads = reads + perf.time("quickOcr") { Ort.reading { read(img, fresh, ocr) } }; drafts = drafts + fresh; found = found + more
             }
-            found = found + MissingTextSweep.holderFallbacks(found)
-            val drafts = perf.time("quickInk") { drafts(img, found) }
-            val reads = perf.time("quickOcr") { Ort.reading { read(img, drafts, ocr) } }
-            perf.count("ocrCareful", reads.sumOf { it.retried }); perf.count("ocrLines", reads.sumOf { it.lines.size }); perf.count("ocrRetriedLines", reads.sumOf { it.retried }); perf.count("ocrFailedLines", reads.sumOf { it.failed })
-            perf.time("quickPack") { regions(img, hash, px.width, px.height, drafts, reads, span.first) }.forEach { all.add(n to it) }
-            dets.addAll(found.map { Detection(it.box.down(span.first), it.score, it.label) })
+            if (lines.isNotEmpty()) {
+                val (d, r, lost) = perf.time("quickOcr") { Ort.reading { reread(img, found, drafts, reads, lines, ocr, dy, px.height).let { (d, r) -> account(img, found, d, r, lines, left, ocr, dy, px.height) } } }
+                left.addAll(lost); drafts = d; reads = r
+            }
+            perf.count("recovered", drafts.size - before)
         }
+        perf.count("ocrCareful", reads.sumOf { it.retried }); perf.count("ocrLines", reads.sumOf { it.lines.size }); perf.count("ocrRetriedLines", reads.sumOf { it.retried }); perf.count("ocrFailedLines", reads.sumOf { it.failed })
+        return Slice(n, pack(), found.map { Detection(it.box.down(dy), it.score, it.label) }, left.map { it.down(dy) }, written, settled)
+    }
+
+    /**
+     * أين يُشك أن مكتوبًا بقي، مدى رأسيًا لكل موضع: منطقة لم تُقرأ على الجهاز، وما تردد فيه الكاشف، وحبر يشبه الحروف خارج ما كشفه. صفحة لا شك فيها لا تمر
+     * بها العين.
+     */
+    private fun doubts(img: RgbImage, seen: Detector.Seen, inked: List<Box>, drafts: List<Draft>, reads: List<Read>, dy: Int, pageH: Int): List<IntRange> {
+        val mode = System.getProperty("eye.mode") ?: "doubt" // DEBUG
+        if (mode == "all") return listOf(0 until img.height) // DEBUG
+        val read = drafts.indices.associateWith { verdict(img, drafts[it], reads[it], dy, pageH) }
+        // ما قُرئ: أسطره وحدها، فعنوان سقط من داخل صندوقه يُشك فيه
+        val known = drafts.indices.flatMap { i -> val d = drafts[i]; if (read[i] != QuickEyes.Verdict.ENGLISH || d.ink.lines.isEmpty() || mode == "doubt") listOf(d.ink.lines.fold(d.det.box) { a, b -> a.union(b) }) else d.ink.lines.map { l -> val g = maxOf(4, l.h / 3); Box(l.x1 - g, l.y1 - g, l.x2 + g, l.y2 + g) } }
+        fun free(b: Box) = known.none { it.contains(b) > 0.5f }
+        val boxes = drafts.indices.filter { read[it] == QuickEyes.Verdict.EYES }.map { drafts[it].det.box } + seen.faint.map { it.box }.filter(::free) +
+            (if (mode == "lite") emptyList() else inked.filter { it.h >= 9 && it.w >= it.h * (if (mode == "tight") 1.6f else 1f) && free(it) }) // DEBUG
+        val out = ArrayList<IntRange>()
+        for (b in boxes.sortedBy { it.y1 }) { val a = maxOf(0, b.y1 - AROUND); val z = minOf(img.height, b.y2 + AROUND) - 1; if (z <= a) continue
+            if (out.isNotEmpty() && a - out.last().last < AROUND) out[out.lastIndex] = out.last().first..maxOf(out.last().last, z) else out.add(a..z) }
+        return if (out.sumOf { it.last - it.first + 1 } > img.height * 0.7f) listOf(0 until img.height) else out
+    }
+    /** ما يُرى حول موضع الشك: سطر يقطعه طرف القصاصة يُقرأ نصفه. */
+    private const val AROUND = 56
+
+    fun spans(width: Int, height: Int) = verticalTiles(height, (width * 2.2).toInt(), (width * 0.35).toInt())
+
+    /** الصفحة كلها. [first]: ما لا شك فيه من أول شريحة، قبل أن تنظر العين الثانية، بمعرّفاته التي تبقى في الصفحة الكاملة. */
+    fun page(px: PagePixels, hash: String, det: Detector, ocr: Readers, perf: Perf, sweep: Boolean = true, first: ((QuickPage) -> Unit)? = null): QuickPage {
+        val spans = spans(px.width, px.height); val edge = spans.getOrNull(1)?.first ?: Int.MAX_VALUE
+        val slices = spans.mapIndexed { n, span -> slice(px, hash, n, span, det, ocr, perf, sweep, if (n > 0) null else first?.let { tell -> { rs -> rs.filter { it.box.y2 < edge && it.detected.y2 < edge }.takeIf { it.isNotEmpty() }?.let { tell(QuickPage(hash, px.width, px.height, it, emptyList(), 0)) } } }) }
+        return whole(px, hash, spans, slices, ocr, perf)
+    }
+
+    /** مناطق الشرائح بلا تكرار عند حدودها، ثم الجرد الأخير. */
+    fun whole(px: PagePixels, hash: String, spans: List<Pair<Int, Int>>, slices: List<Slice>, ocr: Readers, perf: Perf): QuickPage {
+        val all = slices.flatMap { s -> s.regions.map { s.n to it } }; val left = slices.flatMapTo(ArrayList()) { it.left }; val written = slices.flatMap { it.written }; val settled = slices.flatMapTo(HashSet()) { it.settled }
         val regions = (if (spans.size == 1) all.map { it.second } else seamless(all, spans)).distinctBy { it.id }
-        return QuickPage(hash, px.width, px.height, regions.sortedWith(compareBy({ it.box.y1 / 60 }, { -it.box.x1 })), dets, regions.sumOf { it.unclaimed })
+        // الجرد الأخير على الصفحة كلها: سطر رأته العين وليس في منطقة ولا في السجل ضاع في قاعدة ما (شريحتان قرأتاه قراءتين مختلفتين): يُقرأ الآن وحده،
+        // وما لم يُقرأ يُكتب باسمه فلا يُنسى
+        fun missing(rs: List<QuickRegion>) = written.filter { l -> rs.none { it.box.middle(l.box) } && left.none { it.box.middle(l.box) } }
+        val extra = ArrayList<QuickRegion>()
+        for (band in bands(missing(regions).map { it.box }).take(6)) {
+            val y0 = maxOf(0, band.first - 160); val img = px.window(Box(0, y0, px.width, minOf(px.height, band.last + 160)))
+            val near = missing(regions).filter { it.box.y1 >= band.first && it.box.y2 <= band.last + 1 }.map { it.down(-y0).box }
+            val lines = (ocr.eye ?: break).lines(img).filter { l -> near.any { it.middle(l.box) || l.box.middle(it) } }
+            val u = Ort.reading { unseen(img, lines, emptyList(), ocr) }; left += u.left.map { it.down(y0) }
+            val ds = u.found.map { draft(img, it, emptyList(), regions.map { r -> r.box.down(-y0) }.filter { b -> b.y2 > 0 && b.y1 < img.height }) }
+            extra += regions(img, hash, px.width, px.height, ds, Ort.reading { read(img, ds, ocr) }, y0)
+        }
+        val every = (regions + extra.filter { e -> regions.none { it.box.contains(e.box) > 0.5f || it.id == e.id } }).distinctBy { it.id }
+            .let { rs -> val again = echoes(rs.map { Said(it.box, it.source, it.lineReads.map { l -> l.box }, it.id in settled) }); rs.filterIndexed { i, _ -> i !in again } }
+        left += missing(every)
+        // ما صار منطقة في شريحة مجاورة ليس متروكًا
+        val open = left.toList().filter { l -> every.none { it.box.contains(l.box) > 0.4f } }.let { ls -> ls.filterIndexed { i, l -> ls.take(i).none { it.box.iou(l.box) > 0.3f } } }
+        for ((why, ls) in open.groupBy { it.why }) perf.count("left:$why", ls.size)
+        perf.count("recovered", extra.size)
+        return QuickPage(hash, px.width, px.height, every.sortedWith(compareBy({ it.box.y1 / 60 }, { -it.box.x1 })), slices.flatMap { it.detections }, every.sumOf { it.unclaimed }, open)
+    }
+
+    internal class Said(val box: Box, val text: String, val lines: List<Box>, val settled: Boolean = false)
+    /**
+     * كلام واحد في منطقتين: قطعة من جملة قُرئت كاملة في المنطقة التي حولها («NOT..» داخل «THAT'S. NOT..»)، أو لطخة لم تُقرأ فوق سطر قُرئ. تُترجم مرتين
+     * فوق بعضها، ويحمي حبرُ الصغيرة حروفَ الكبيرة من المسح فتبقى إنجليزية. الكبيرة وحدها تبقى.
+     */
+    internal fun echoes(all: List<Said>): Set<Int> {
+        fun plain(s: String) = s.filter { it.isLetterOrDigit() }.uppercase()
+        val out = HashSet<Int>()
+        fun same(a: Said, b: Said): Boolean { val small = plain(a.text); val big = plain(b.text); return big.isNotEmpty() && b.box.contains(a.box) > 0.6f && if (small.isEmpty()) b.lines.any { it.contains(a.box) > 0.5f } else small in big }
+        for (i in all.indices.sortedBy { all[it].box.area }) for (k in all.indices) {
+            if (k == i || i in out || k in out || !same(all[i], all[k])) continue
+            // ما سُلّم للقارئ يبقى، وتذهب نسخته الأكبر التي جاءت بعده
+            out.add(if (all[i].settled && !all[k].settled) k else i)
+        }
+        return out
+    }
+
+    /** مدى رأسي لكل مجموعة متقاربة. */
+    private fun bands(boxes: List<Box>): List<IntRange> {
+        val out = ArrayList<IntRange>()
+        for (b in boxes.sortedBy { it.y1 }) { val last = out.lastOrNull(); if (last != null && b.y1 - last.last < 200) out[out.size - 1] = last.first..maxOf(last.last, b.y2) else out.add(b.y1..b.y2) }
+        return out
     }
 
     /** حد صورتين متتاليتين ([QuickSeam]): كشف واحد على شريط منهما. null = ليستا متصلتين، أو لا نص يعبر بينهما. */
@@ -344,12 +655,17 @@ internal object QuickReader {
         if (!QuickSeam.continues(up, down) && !QuickSeam.sameBubble(up, down, above.detections.map { it.box }.filter { it.y2 >= above.height - 3 }, below.detections.map { it.box }.filter { it.y1 <= 3 })) { perf.count("seamApart"); return null }
         perf.count("seams")
         val img = QuickSeam.strip(up, down)
-        val found = perf.time("detect") { det.detect(img).sure }
+        val seen = perf.time("detect") { det.detect(img).sure }
         val near = up.height - (w * 0.7f).toInt()..up.height + (w * 0.7f).toInt()
+        val lines = ocr.eye?.let { perf.time("eye") { it.lines(img) } }?.filter { it.box.y2 >= near.first && it.box.y1 <= near.last } ?: emptyList()
+        // كلام على الحد لا يعرفه كاشف الفقاعات (تعليق بخط يد، لافتة): تراه العين الثانية هنا أيضًا
+        val texts = seen.filter { it.label.startsWith("text") && it.score >= Regions.MIN_SCORE }.map { it.box }
+        val crossed = lines.filter { l -> l.box.y1 < up.height + l.h * 2 && l.box.y2 > up.height - l.h * 2 }
+        val found = seen + if (crossed.isEmpty()) emptyList() else perf.time("missingOcr") { Ort.reading { unseen(img, crossed, texts, ocr).found } }
         // ما يلامس الحد أو يجاوره وحده: بقية الشريط قُرئت في صفحتها
         val drafts = perf.time("quickInk") { drafts(img, found.filter { it.box.y2 >= near.first && it.box.y1 <= near.last }) }
-        val (crossing, beside) = drafts.partition { d -> val ls = d.ink.lines; d.det.box.y1 < up.height && d.det.box.y2 > up.height || ls.any { it.y1 < up.height } && ls.any { it.y2 > up.height } }
-        val reads = perf.time("quickOcr") { Ort.reading { read(img, crossing, ocr) } }
+        val (over, beside) = drafts.partition { d -> val ls = d.ink.lines; d.det.box.y1 < up.height && d.det.box.y2 > up.height || ls.any { it.y1 < up.height } && ls.any { it.y2 > up.height } }
+        val (crossing, reads) = perf.time("quickOcr") { Ort.reading { reread(img, found, over, read(img, over, ocr), lines, ocr, 0, img.height) } }
         return QuickSeam.join(above, below, regions(img, above.pageHash, w, img.height, crossing, reads), up.height, apart,
             QuickSeam.Seen(found.filter { it.label == "bubble" }.map { it.box }, beside.map { it.det.box }))
     }
@@ -370,7 +686,7 @@ internal object QuickReader {
         }
         val seen = wanted.associate { r -> r.id to (if (r.needsEyes) r else r.eyed(px)) }
         val regions = page.regions.map { seen[it.id] ?: it } + listOfNotNull(found?.takeIf { f -> page.regions.none { it.id == f.id } })
-        return QuickPage(page.pageHash, page.width, page.height, regions.sortedWith(compareBy({ it.box.y1 / 60 }, { -it.box.x1 })), page.detections, regions.sumOf { it.unclaimed }) to (seen.values + listOfNotNull(found))
+        return QuickPage(page.pageHash, page.width, page.height, regions.sortedWith(compareBy({ it.box.y1 / 60 }, { -it.box.x1 })), page.detections, regions.sumOf { it.unclaimed }, page.left) to (seen.values + listOfNotNull(found))
     }
 
     /** منطقة محفوظة ومعها مقصوصتها من بكسلات الصفحة. */
@@ -459,7 +775,7 @@ internal object QuickReader {
             val id = if (r.status != "pending" || alike(r.source, read.text)) r.id else Regions.stableId(page.pageHash, whole, page.width, page.height).let { n -> if (n == r.id) Regions.stableId(page.pageHash + ":deep", whole, page.width, page.height) else n }
             r.settled(ink, w, failed, id, r.box.union(box), read.lines.map { OcrLine(Box(it.box.x1 + w.x1, it.box.y1 + w.y1, it.box.x2 + w.x1, it.box.y2 + w.y1), it.text, it.confidence) }, read, gh)
         }
-        return QuickPage(page.pageHash, page.width, page.height, out, page.detections, out.sumOf { it.unclaimed })
+        return QuickPage(page.pageHash, page.width, page.height, out, page.detections, out.sumOf { it.unclaimed }, page.left)
     }
 
     private fun letters(s: String) = s.count { it.isLetterOrDigit() }

@@ -22,12 +22,12 @@ internal object QuickSeam {
 
     class Edges(val top: Boolean, val bottom: Boolean)
 
-    /** يشمل فقاعة على الطرف لم يُقرأ فيها شيء (نصف سطر مقصوص). */
+    /** يشمل فقاعة على الطرف لم يُقرأ فيها شيء (نصف سطر مقصوص)، ونصف سطر رأته العين الثانية وحدها. */
     fun edges(page: QuickPage): Edges {
         val cut = page.detections.filter { it.label == "bubble" || it.score >= Regions.MIN_SCORE }
         return Edges(
-            page.regions.any { edgeOf(it, page.height) == "top" } || cut.any { it.box.y1 <= 3 },
-            page.regions.any { edgeOf(it, page.height) == "bottom" } || cut.any { it.box.y2 >= page.height - 3 },
+            page.regions.any { edgeOf(it, page.height) == "top" } || cut.any { it.box.y1 <= 3 } || page.left.any { it.box.y1 <= 3 },
+            page.regions.any { edgeOf(it, page.height) == "bottom" } || cut.any { it.box.y2 >= page.height - 3 } || page.left.any { it.box.y2 >= page.height - 3 },
         )
     }
 
@@ -159,7 +159,7 @@ internal object QuickSeam {
     }
 
     private fun page(p: QuickPage, regions: List<QuickRegion>) =
-        QuickPage(p.pageHash, p.width, p.height, regions.sortedWith(compareBy({ it.box.y1 / 60 }, { -it.box.x1 })), p.detections, regions.sumOf { it.unclaimed })
+        QuickPage(p.pageHash, p.width, p.height, regions.sortedWith(compareBy({ it.box.y1 / 60 }, { -it.box.x1 })), p.detections, regions.sumOf { it.unclaimed }, p.left)
 
     private fun place(r: QuickRegion, id: String, room: Pair<Box, BubbleStyle?>, dy: Int, height: Int): QuickRegion {
         fun Box.moved() = Box(x1, y1 + dy, x2, y2 + dy)

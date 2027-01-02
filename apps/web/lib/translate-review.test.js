@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const kv = new Map();
 vi.mock('./chapter-store.js', () => ({ readKv: async (k) => kv.get(k) ?? null, writeKv: async (k, value) => { kv.set(k, { value: structuredClone(value), at: 1 }); return true; } }));
-const { LEFT_LIMIT, clearLeft, leftReport, leftovers, readLeft, recordLeft, stillForeign } = await import('./translate-review.js');
+const { LEFT_LIMIT, clearLeft, leftReport, leftovers, readLeft, recordLeft, stillForeign, unheard, WHY } = await import('./translate-review.js');
 
 const pending = (id, extra = {}) => ({ id, status: 'pending', source: 'HELLO THERE', confidence: 0.95, box: [0, 0, 9, 9], ...extra });
 const entry = (id, extra = {}) => ({ id, at: 1, chapterKey: 'c1', chapterNumber: 7, pageIndex: 2, why: 'blank', outcome: 'left', source: 'HELLO', ...extra });
@@ -47,5 +47,18 @@ describe('the silent log', () => {
     expect(text).toContain('فصل 7 صفحة 3');
     expect(text).not.toContain('base64');
     expect(leftReport([])).toBe('');
+  });
+});
+
+describe('ما رآه الجهاز ولم يصر منطقة', () => {
+  it('السطر الضائع يُكتب في السجل، والرقم والعلامة ونقش الرسم لا', () => {
+    const left = [
+      { box: [10, 20, 200, 50], why: 'lost', score: 0.9 }, { box: [300, 20, 420, 60], why: 'unread', score: 0.93, text: 'HALL OF MENTAL' },
+      { box: [5, 5, 30, 20], why: 'number', score: 0.9, text: '18' }, { box: [5, 90, 40, 120], why: 'mark', score: 0.9, text: '!?' },
+      { box: [500, 90, 540, 120], why: 'unread', score: 0.5, text: 'IIL' }, { box: [500, 190, 540, 220], why: 'unread', score: 0.95, text: 'l' },
+    ];
+    expect(unheard(left).map((x) => [x.region.id, x.why, x.region.source])).toEqual([['left:10,20,200,50', 'lost', ''], ['left:300,20,420,60', 'unreadable', 'HALL OF MENTAL']]);
+    expect(unheard()).toEqual([]);
+    expect(Object.keys(WHY)).toEqual(expect.arrayContaining(['lost', 'unreadable']));
   });
 });

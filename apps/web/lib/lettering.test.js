@@ -382,6 +382,9 @@ describe('الطبقة والصورة النهائية رسم واحد', () => {
     for (const size of [160, 600]) add(`oversized/${size}`, texts.talk, { size }, { pack: 'hunter' });
     add('null', texts.long, { rows: area(540, 600, 130, 90) }, { pack: 'hunter' });
     add('tiny', 'ومن يحضر الجعة عند زيارة مريض في المستشفى؟', { role: 'whisper', size: 24.78, weight: 500, rows: area(379, 566, 100, 100, 'rect', 2) }, { pack: 'hunter' });
+    add('status', 'الاسم: يوتا هان\nالقوة: 42\nالرشاقة: 37\nالنقاط المتبقية: 5', { size: 30, rows: area(540, 600, 260, 130, 'rect') }, { pack: 'hunter', mood: 'system' });
+    add('reward', 'المكافأة 500 قطعة\nالخبرة 1200\nارتفع مستواك!', { size: 30, rows: area(540, 600, 240, 120, 'rect') }, { pack: 'murim', mood: 'system' });
+    add('status-tight', 'الاسم: يوتا هان\nالقوة: 42\nالرشاقة: 37\nالنقاط المتبقية: 5', { size: 30, rows: area(540, 600, 90, 40, 'rect') }, { pack: 'hunter', mood: 'system' });
     add('raw', 'ماذا , فعلت !? أيـــها ... الحقير « نعم »', {}, { pack: 'school', mood: 'angry' });
     const file = here('./lettering.fixtures.json'); const now = JSON.stringify(cases, null, 0).replace(/\},\{"name"/g, '},\n{"name"') + '\n';
     if (process.env.UPDATE_LETTERING) writeFileSync(file, now);

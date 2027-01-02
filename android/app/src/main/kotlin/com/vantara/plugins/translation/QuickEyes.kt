@@ -36,12 +36,12 @@ internal object QuickEyes {
         val like = words.map { wordlike(it) }.average()
         val short = text.count { it.isLetter() } < 6
         // «왜?» تُقرأ «H?» بثقة 0.99: حرف أو حرفان يُصدَّقان إن كانا كلمة إنجليزية فعلًا
-        if (text.count { it.isLetter() } <= 2 && words.none { it.uppercase() in TINY }) return Verdict.EYES
+        if (!said(text)) return Verdict.EYES
         return if (low >= 0.8f && mean >= (if (short) 0.95 else 0.9) && like >= (if (short) 0.9 else 0.75)) Verdict.ENGLISH else Verdict.EYES
     }
 
     /** القارئ اللاتيني يسكت عمّا لا يعرفه: «当心!» تُقرأ «!» بثقة 0.999. ما قُرئ يملأ عرض السطر، وإلا ففيه ما لم يُقرأ. */
-    private fun fills(l: OcrLine): Boolean {
+    internal fun fills(l: OcrLine): Boolean {
         val letters = l.text.any { it.isLetter() }
         val n = l.text.sumOf { (if (it == '…') 3 else if (it == '—') 2 else 1).toInt() }
         return l.box.w <= maxOf(l.box.h, 8) * (if (letters) 1.4f else 0.95f) * n
@@ -89,10 +89,16 @@ internal object QuickEyes {
         return mark.count { it.toInt() == 0 } <= maxOf(10, body / 900)
     }
 
+    /** حرف أو حرفان يُصدَّقان إن كانا كلمة إنجليزية فعلًا. */
+    fun said(text: String): Boolean = text.count { it.isLetter() } > 2 || text.split(' ', '\n').any { w -> w.trim { !it.isLetterOrDigit() }.uppercase() in TINY }
+
+    /** كلمات لا خربشة قُرئت حروفًا. */
+    fun worded(text: String): Boolean = text.split(' ', '\n').map { w -> w.trim { !it.isLetterOrDigit() } }.filter { it.isNotEmpty() }.let { ws -> ws.isNotEmpty() && ws.map { wordlike(it) }.average() >= 0.75 }
+
     private fun wordlike(w: String): Float {
         val s = w.filter { it != '\'' && it != '’' && it != '-' && it != '.' && it != ',' }
         if (s.all { it.isDigit() }) return if (s.length >= 2) 1f else 0.5f
-        if (s.any { it.isDigit() }) return if (Regex("\\d+(ST|ND|RD|TH|S|AM|PM|K|M)", RegexOption.IGNORE_CASE).matches(s)) 1f else 0f
+        if (s.any { it.isDigit() }) return if (Regex("\\d+(ST|ND|RD|TH|S|AM|PM|K|M|WON|YEN|KRW|USD|KM|CM|MM|KG|HP|MP|XP|EXP|PTS?|HRS?|MIN|SEC)", RegexOption.IGNORE_CASE).matches(s)) 1f else 0f
         if (!s.all { it.isLetter() }) return 0f
         if (s.length == 1 && s.uppercase() !in TINY) return 0.3f
         // «aBc» خلط لا يكتبه أحد؛ «McCoy» و«eBay» قليلان وتكفيهما نسبة الجملة
