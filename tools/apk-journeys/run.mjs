@@ -1752,6 +1752,23 @@ await journey('ما في مكتبته لا يخفيه حكم (2 يناير): ي�
   try { return await libraryKeepsJourney({ page, shot: (n) => page.screenshot({ path: join(OUT, `${n}.png`) }).catch(() => {}) }); } finally { await page.reload().catch(() => {}); }
 });
 
+await journey('بعد الملف الشخصي لا فراغ تحت أي صفحة (2 يناير): الصفحة النائمة لا تمدّ ما فُتح بعدها', async () => {
+  const page = await mangaHome();
+  return page.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = [];
+    for (const to of ['settings', 'library']) {
+      const nav = (id) => document.querySelector(`#bottomNav [data-arg="${id}"], [data-page="${id}"]`);
+      nav('profile')?.click(); await wait(900); const met = Boolean(document.querySelector('#profile.active'));
+      nav(to)?.click(); await wait(900);
+      const flow = [...document.querySelectorAll('.app > .page:not(.active)')].filter((n) => { const s = getComputedStyle(n); return s.display !== 'none' && !['absolute', 'fixed'].includes(s.position); }).map((n) => n.id);
+      if (flow.length) throw new Error(`صفحة نائمة في مكانها قبل ${to}: ${flow}`);
+      out.push([to, met]);
+    }
+    if (!out.some(([, met]) => met)) throw new Error('لم يُفتح الملف الشخصي، فالفحص لا يثبت شيئًا');
+    return out;
+  });
+});
+
 await journey('فتح عمل بفصوله المحفوظة (31 ديسمبر): يجيب الإصبع، وفصوله معه من أول إطار، ولا يُكتب فيه شيء وهو يتحرك', async () => {
   const page = await mangaHome();
   return openFast({ page, pressBack: () => device.shell('input keyevent KEYCODE_BACK') });

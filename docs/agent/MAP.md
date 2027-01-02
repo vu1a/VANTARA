@@ -863,7 +863,7 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `manga.css` ~2.1kL — VANTARA MANGA — الهوية: «حبر وورق». — tests: card-reconcile.test.js, manga-banner.test.js, manga-depth.test.js
 - `markup.js` ~400L — هيكل الواجهة — الصفحات والدرج والأوراق. — exports: SHELL_HTML — tests: addons-v7.test.js, dock.test.js, sheet-lifecycle.test.js
 - `media-encode.js` ~250L — تجهيز صورة الملف قبل الرفع: أي صيغة يفتحها الجهاز، مقصوصة ومضغوطة. — exports: MAX_UPLOAD, TARGETS, MediaError, sniffAnimated, drawCrop, encodeStatic, encodeAnimated, isSvgFile +2 — tests: media-encode.test.js, phase2-engines.test.js, web-findings-rest.test.js
-- `messages.css` ~650L — الأصدقاء: المحادثات (ms) والمحادثة (mt). لغة «مكتبتي»: عنوان كبير، وأقسام بأسمائها، وفن بلا إطار، وسواد هادئ.
+- `messages.css` ~700L — الأصدقاء: المحادثات (ms) والمحادثة (mt). لغة «مكتبتي»: عنوان كبير، وأقسام بأسمائها، وفن بلا إطار، وسواد هادئ.
 - `motion-system.js` ~550L — VANTARA Motion System — المرجع الوحيد للحركة في التطبيق (docs/brand/motion/SYSTEM.ar.md). — exports: DUR, EASE, SHIFT, reduced, tier, run, createSwap, cancel +21 — tests: account-switch-teardown.test.js, home-banners.test.js, motion-first-frame.test.js, motion-guard.test.js +5
 - `motion.js` ~50L — واجهة الحركة القديمة للشاشات، فوق نظام الحركة المركزي (motion-system.js) — بلا GSAP. — exports: reduced, pop, revealIn, stripIn, progressFill, swapViews — tests: motion-with-page.test.js, motion.test.js
 - `page-motion.js` ~550L — انتقال الصفحات الواحد في VANTARA (قرار المالك، 31 ديسمبر 2026: «فيد إن فيد أوت، مع اندفاع للداخل واندفاع لل… — exports: MOTION, motionReduced, motionActive, paintable, afterMotion, finishPageMotion, pageMotionState, WORK_READY_MS +21 — tests: glass.test.js, motion-guard.test.js, motion-weave.test.js, page-motion.test.js +1
@@ -1009,8 +1009,9 @@ hold the sections of the closure file beside them; open the section, not the clo
 ## apps/web/v35/messages/
 - `activity.js` ~150L — النشاط: ما أنهاه أصدقاؤك وقيّموه وأضافوه، وما رُشّح. لا رسائل هنا: الكلام في محادثته. — exports: feedFilters, feedEvents, bundle, describe, createActivity — tests: friends.test.js
 - `bits.js` ~200L — قطع المحادثات المشتركة بين القائمة والمحادثة والأوراق: الوجوه، وبطاقة العمل، وعلامة الحضور. — exports: shortTitle, agoWords, li, toPeople, button, ACTION_ICON, everyone, goMark +1 — tests: messages.test.js
-- `hub.js` ~400L — الأصدقاء: المحادثات كلها في مكان واحد. — exports: createMessages — tests: hub.test.js, long-group.test.js, voice-send.test.js
-- `info.js` ~100L — معلومات المحادثة: بانر الصديق ووجهه يطل منه، وما يتابعه، وما بينكما. عمود على الكمبيوتر وورقة على الجوال. — exports: createInfo
+- `columns.js` ~40L — أعمدة الأصدقاء على الكمبيوتر تتوسع بالسحب، ومقاسها يبقى على هذا الجهاز (المالك، 2 يناير 2027). ضغطتان تعيدا… — exports: LIMITS, clampColumn, createColumns — tests: columns.test.js
+- `hub.js` ~450L — الأصدقاء: المحادثات كلها في مكان واحد. — exports: createMessages — tests: hub.test.js, long-group.test.js, voice-send.test.js
+- `info.js` ~200L — معلومات المحادثة: بانر الصديق ووجهه يطل منه، وما يتابعه، وما بينكما. عمود على الكمبيوتر وورقة على الجوال. — exports: createInfo
 - `local-store.js` ~150L — بديل محلي كامل لطبقة المحادثات: للعرض وللاختبار، ومرجع لما يبنيه الخادم (العقد في store.js وMESSAGES-UI.md). — exports: createLocalStore — tests: hub.test.js, messages.test.js
 - `notices.js` ~90L — الإشعارات: من، وماذا، ومتى، وغلاف العمل في الطرف. غير المقروء نقطة بيضاء لا مستطيل. وكل فعل بكلمته وأيقونته: — exports: createNotices — tests: update-mark.test.js
 - `receipts.js` ~20L — «وصلت» و«رآها» للترشيحات والفريمات: مرة لكل حالة، والخادم يتجاهل المكرر. رؤيتها تقرأ إشعارها أيضًا. — exports: createReceipts

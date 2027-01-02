@@ -13,6 +13,7 @@ import { dayLabel, clockTime, el, people, shortAgo } from '../social-kit.js';
 import { ACTION_ICON, button, createBits, goMark, shortTitle } from './bits.js';
 import { countLabel } from '../plural.js';
 import { createActivity } from './activity.js';
+import { createColumns } from './columns.js';
 import { createInfo } from './info.js';
 import { createNotices } from './notices.js';
 import { createSend } from './send.js';
@@ -50,7 +51,7 @@ export function createMessages(ctx) {
   const bits = createBits({ ctx, kit, presence: () => presence });
   const send = createSend({ ctx, store, kit, bits, openConversation: (id) => select(id) });
   const sealed = createSealedUi({ ctx, store, bits });
-  const { info, openInfo } = createInfo({ ctx, store, kit, bits, person: send.person, sealed });
+  const { info, openInfo } = createInfo({ ctx, store, kit, bits, person: send.person, sealed, goTo: (conv, id) => select(conv, { focus: id }) });
   const activity = createActivity({ ctx, kit, bits, host: ctx.activityHost, active: () => ctx.tab() === 'activity' });
   const notices = createNotices({ ctx, kit, bits });
   /** غرف مفتوحة دُعيت إليها: رمز الغرفة ← حالتها (null انتهت، غير موجود لم يُعرف بعد). */
@@ -171,6 +172,7 @@ export function createMessages(ctx) {
     root.append(side, stage, info);
     host.replaceChildren(root);
     built = { root, side, stage, info };
+    if (ctx.page) root.append(...createColumns({ page: ctx.page, side, info }));
     const start = ctx.page?.querySelector('.ms-new');
     if (start) { start.hidden = false; start.onclick = () => send.start(); }
   }
@@ -218,7 +220,7 @@ export function createMessages(ctx) {
     built.info.hidden = !show;
     // بصمتها تُمحى معها: كانت تبقى، فتُفتح بعدها فارغة وتظن أنها مرسومة (صورة المالك من الكمبيوتر، 1 يناير 2027: ربع الشاشة أسود)
     if (!show) { delete built.info.dataset.sig; return built.info.replaceChildren(); }
-    const sig = JSON.stringify([c.id, bits.convName(c), c.avatarKey, c.memberIds, c.last?.work?.ref, c.kind === 'direct' ? [bits.stateLine(c.with), profileSig(c.with)] : c.memberIds.map((u) => bits.stateOf(u).tone)]);
+    const sig = JSON.stringify([c.id, bits.convName(c), c.avatarKey, c.bannerKey, c.editable, c.last?.id, c.memberIds, c.last?.work?.ref, c.kind === 'direct' ? [bits.stateLine(c.with), profileSig(c.with)] : c.memberIds.map((u) => bits.stateOf(u).tone)]);
     if (built.info.dataset.sig === sig) return;
     const swap = built.info.dataset.conv && built.info.dataset.conv !== c.id;
     built.info.dataset.sig = sig;

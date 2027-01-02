@@ -114,16 +114,19 @@ export function createSyncStore(sync, { engine, publicUrl } = {}) {
   };
   const readAt = () => sync.rows('majlis_reads', (r) => r.user_id === me())[0]?.read_at ?? 0;
 
+  /** بانر المجموعة ومن يعدّلها: خادم أقدم لا يعرفهما فلا يُعرضان عليه. */
+  const looks = () => Boolean(sync.supports?.('group-look'));
   const room = {
     // الصورة حين يعرفها خادمه («majlis-image»): خادم أقدم يرفضها، فلا يُعرض زرها عليه
-    can: { direct: false, groups: false, forward: false, get image() { return Boolean(sync.supports?.('majlis-image')); }, typing: false, reactText: false, joinDates: false, rooms: false, privateRec: true },
+    can: { get look() { return looks(); }, direct: false, groups: false, forward: false, get image() { return Boolean(sync.supports?.('majlis-image')); }, typing: false, reactText: false, joinDates: false, rooms: false, privateRec: true },
     conversations(all = messages()) {
       const at = readAt();
       const last = all.filter((m) => !m.deleted).at(-1) ?? null;
       return [{
         id: SERVER_ROOM, kind: 'server', name: meta()?.name || 'المجلس', avatarKey: meta()?.avatar_key ?? null, with: null,
         memberIds: kit.memberIds(), last, unread: all.filter((m) => m.from !== me() && !m.deleted && (m.at ?? 0) > at).length, startsAt: null,
-        editable: kit.isOwner(me()),
+        bannerKey: meta()?.banner_key ?? null, editBy: meta()?.edit_by ?? 'owner', owned: kit.isOwner(me()),
+        editable: kit.isOwner(me()) || (looks() && meta()?.edit_by === 'all'),
       }];
     },
     joinable: () => [],

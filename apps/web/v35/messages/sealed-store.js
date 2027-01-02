@@ -100,7 +100,8 @@ export function createSealedStore({ sync, kit, room, engine = null, known, publi
       with: c.kind === 'direct' ? peerOf(c.id) : null, memberIds: active(c.id).map((m) => m.user_id), last,
       unread: list.filter((r) => r.kind === 'sealed' && r.sender_id !== me() && !r.deleted && r.created_at > at).length,
       startsAt: c.kind === 'group' && self.joined_at > (c.created_at ?? 0) ? self.joined_at : null,
-      editable: self.role === 'owner', sealed: true,
+      bannerKey: c.banner_key ?? null, editBy: c.edit_by ?? 'owner', owned: self.role === 'owner',
+      editable: c.kind === 'group' && (self.role === 'owner' || (room.can.look && c.edit_by === 'all')), sealed: true,
     };
   }
   /** صديق لم تبدأ معه كلامًا: سطره موجود، والمحادثة تُنشأ مع أول رسالة. */
@@ -185,7 +186,7 @@ export function createSealedStore({ sync, kit, room, engine = null, known, publi
   const store = {
     ...room,
     can: {
-      get direct() { return on(); }, get groups() { return on(); }, get forward() { return on(); }, get image() { return room.can.image; }, typing: false,
+      get look() { return room.can.look; }, get direct() { return on(); }, get groups() { return on(); }, get forward() { return on(); }, get image() { return room.can.image; }, typing: false,
       get reactText() { return on(); }, get joinDates() { return on(); }, get rooms() { return on(); }, privateRec: true,
     },
     /** ما يخص التشفير وحده: البطاقات في sealed-ui.js. null حين لا تعرف هذه المحادثة تشفيرًا. */

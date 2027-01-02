@@ -322,6 +322,26 @@ describe('دعوة «معًا» في مكان من دُعي (المالك، 2 ي
   });
 });
 
+describe('بانر المجموعة ومن يعدّلها', () => {
+  const H = 'c'.repeat(64), bar = (p, id) => p.store.conversations().find((c) => c.id === id);
+  it('عضو يضع البانر فيظهر تحت إصبعه فورًا وعند الآخر، والمالك يقفل التعديل ويفتحه', async () => {
+    const { A, B, b } = await pair();
+    const id = A.store.createGroup({ name: 'الجمعة', memberIds: [b] });
+    await round(A, B);
+    expect(bar(B, id)).toMatchObject({ bannerKey: null, editable: true, owned: false });
+    B.store.updateGroup(id, { bannerKey: H });
+    expect(bar(B, id).bannerKey).toBe(H);
+    await round(B, A);
+    expect(bar(A, id)).toMatchObject({ bannerKey: H, owned: true });
+    A.store.updateGroup(id, { editBy: 'owner' });
+    await round(A, B);
+    expect([bar(A, id).editable, bar(B, id).editable]).toEqual([true, false]);
+    A.store.updateGroup(id, { bannerKey: null });
+    await round(A, B);
+    expect(bar(B, id).bannerKey).toBeNull();
+  });
+});
+
 // مراجعة قبل Stable (2 يناير 2027)
 describe('ما يُرسل لشخص: ما لا يجوز أن يقع', () => {
   const work = { ref: 'anime:16498', title: 'العمالقة', cover: 'c', at: { label: 'الحلقة 5', number: 5 } };

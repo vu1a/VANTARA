@@ -41,6 +41,9 @@ function collection(kind) {
 /** وقت الحدث الأصلي إن أرسله العميل (استعادة نسخة) بشرط ألا يتجاوز الآن، مثل الخادم (pastOrNow في index.ts). */
 const pastOrNow = (at) => { const t = Number(at); const n = now(); return Number.isFinite(t) && t > 0 && t <= n ? Math.floor(t) : n; };
 
+/** بانر المجموعة ومن يعدّلها كما يكتبهما الخادم (groupLook في services/sync-worker). `null` يعيد صورة آخر عمل. */
+const look = (p) => ({ ...('bannerKey' in p ? { banner_key: p.bannerKey } : {}), ...(p.editBy ? { edit_by: p.editBy } : {}) });
+
 export const PROJECTIONS = {
   // التقدم لا يرجع (mergeProgress في الخادم: MAX للصفحة والنسبة)، و«آخر قراءة» لا يرجع للخلف بوقت مستعاد
   'progress.set': (op, get, userId) => {
@@ -324,7 +327,11 @@ export const PROJECTIONS = {
   },
   'conv.update': (op, get) => {
     const p = op.payload ?? {}, prev = get('conversations', p.convId);
-    return prev ? [{ table: 'conversations', key: p.convId, row: { ...prev, ...(p.name ? { name: p.name } : {}), ...(p.avatarKey ? { avatar_key: p.avatarKey } : {}) } }] : [];
+    return prev ? [{ table: 'conversations', key: p.convId, row: { ...prev, ...(p.name ? { name: p.name } : {}), ...(p.avatarKey ? { avatar_key: p.avatarKey } : {}), ...look(p) } }] : [];
+  },
+  'majlis.meta': (op, get) => {
+    const p = op.payload ?? {}, prev = get('majlis_meta', 'main');
+    return prev ? [{ table: 'majlis_meta', key: 'main', row: { ...prev, ...(p.name ? { name: p.name } : {}), ...(p.avatarKey ? { avatar_key: p.avatarKey } : {}), ...look(p) } }] : [];
   },
   'conv.read': (op, get, userId) => {
     const conv = op.payload?.convId, key = `${conv}/${userId}`, prev = get('conversation_reads', key), at = op.payload?.at ?? now();
