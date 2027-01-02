@@ -37,6 +37,16 @@ export const leftovers = (regions = [], reply = null) => {
   return regions.flatMap((region) => { const why = whyLeft(region, hits.get(region.id)); return why ? [{ region, why }] : []; });
 };
 
+/**
+ * ما رآه الجهاز مكتوبًا ولم يصر منطقة (`quick.left`): `[{ region, why }]` كما في [leftovers]، للسجل وحده. رقم وحده أو علامة وحدها تُرك بقصد، وما رأته
+ * العين بلا ثقة ولا حروف فيه رسم: ليس هنا.
+ */
+export const unheard = (left = []) => left.flatMap((l, i) => {
+  const text = String(l.text ?? '').trim();
+  if (l.why !== 'lost' && !(l.why === 'unread' && (Number(l.score) || 0) >= 0.85 && (text.match(/\p{L}/gu) ?? []).length >= 3)) return [];
+  return [{ region: { id: `left:${(l.box ?? [i]).join(',')}`, box: l.box, source: text, status: 'skipped:unreadable' }, why: l.why === 'lost' ? 'lost' : 'unreadable' }];
+});
+
 // ───────────────────────── السجل الصامت ─────────────────────────
 
 const KEY = 'tl-left-v1';
@@ -44,7 +54,7 @@ export const LEFT_LIMIT = 150;
 const LEFT_CHARS = 400_000;
 export const WHY = {
   unanswered: 'لم يصل لها جواب', blank: 'رجعت فارغة', foreign: 'رجعت بلغة أجنبية', rule: 'عُدّت بلا كلام', unreadable: 'لم تُقرأ',
-  no_crop: 'زادت على ورقة الصفحة', undetected: 'لم يرها الجهاز', chosen: 'تُركت بقصد', page: 'الصفحة كلها لم تُقرأ', draw: 'عربيها لم يُرسم',
+  no_crop: 'زادت على ورقة الصفحة', undetected: 'لم يرها الجهاز', lost: 'رآها الجهاز ولم تصر منطقة', chosen: 'تُركت بقصد', page: 'الصفحة كلها لم تُقرأ', draw: 'عربيها لم يُرسم',
 };
 const OUTCOME = { left: 'بقيت', review: 'أصلحتها المراجعة', touch: 'أصلحتها ضغطتك' };
 

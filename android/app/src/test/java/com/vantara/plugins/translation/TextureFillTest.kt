@@ -211,4 +211,28 @@ class TextureFillTest {
         var outside = 0; for (y in 0 until 220) for (x in 0 until 460) if (gray(img, x, y) > 0x90 && r.eraseMask!![x, y].toInt() == 0) outside++
         assertEquals("the whole glow is erased", 0, outside)
     }
+
+    /** دخان: تموّج هادئ لا يتكرر. */
+    private fun smoke(x: Int, y: Int): Int = (96 + 26 * Math.sin(x / 37.0 + y / 61.0) + 18 * Math.sin(x / 83.0 - y / 29.0) + 8 * Math.sin((x * 1.7 + y) / 19.0)).toInt()
+    /** خيوط مطر رفيعة في مواضع لا نظام لها. */
+    private val rain = java.util.Random(7).let { r -> List(420) { Triple(r.nextInt(460), r.nextInt(240), 10 + r.nextInt(26)) } }
+    private fun storm(streaks: Boolean): Art { val a = Art(460, 240) { x, y -> smoke(x, y) * 0x10101 }; if (streaks) for ((x, y, l) in rain) a.rect(x, y, x + 2, y + l, 0x2c2a2c); return a }
+    private fun veilOf(box: Box) = Veil(RgbImage(box.w / 4, box.h / 4, ByteArray(box.w / 4 * (box.h / 4) * 3) { val i = it / 3; smoke(box.x1 + (i % (box.w / 4)) * 4 + 2, box.y1 + i / (box.w / 4) * 4 + 2).toByte() }), box)
+
+    // «THE MAJORITY OF BLOOD SPILLED ON THE BATTLEFIELD»: كلام أبيض فوق دخان يعبره مطر. كل بلاطة «قريبة» نُسخت مربعًا ظاهرًا فوق الدخان، أو
+    // ذهب المكان كله إلى الترميم فعاد مستطيلًا بلون آخر. في Stable كان نظيفًا (المالك، 2 يناير 2027)
+    @Test fun `smoke and rain behind the words are not patched with squares`() {
+        val a = storm(true); for (row in 0 until 3) a.line(50, 50 + row * 48, 20, 30, 0xf4f4f4); val box = Box(45, 45, 440, 185); val img = a.img
+        val r = region(a, box); r.veil = veilOf(Box(20, 20, 456, 220)); r.veilRim = 3; Cleaner.planErase(img, r, null)
+        assertFalse("thin streaks are not a drawing to be repaired", Cleaner.needsInpaint(listOf(r))); assertEquals("veil", r.cleanMode); Cleaner.applyErase(img, listOf(r), null)
+        // حافة ليست في الدخان ولا في المطر: طرف مربع منسوخ
+        var seams = 0; var all = 0; val m = r.eraseMask!!
+        for (y in 46 until 184) for (x in 46 until 438) { if (m[x, y].toInt() == 0 || m[x + 1, y].toInt() == 0) continue; all++; if (Math.abs((gray(img, x, y) - smoke(x, y)) - (gray(img, x + 1, y) - smoke(x + 1, y))) > 9) seams++ }
+        assertTrue("$seams edges of copied squares in $all pixels", seams < all * 0.004)
+    }
+
+    @Test fun `a panel border behind a clear bubble still goes to the repair model`() {
+        val a = Art(460, 240) { x, y -> if (x in 226..250) 0xffffff else smoke(x, y) * 0x10101 }; for (row in 0 until 3) a.line(50, 50 + row * 48, 20, 30, 0x101010); val r = region(a, Box(45, 45, 440, 185)); r.veil = veilOf(Box(20, 20, 456, 220)); r.veilRim = 3
+        Cleaner.planErase(a.img, r, null); assertTrue("veil would smear the border: ${r.cleanMode}", r.cleanMode == "lama" || r.texture?.patches?.isNotEmpty() == true && r.texture?.rest?.any() != true)
+    }
 }

@@ -178,7 +178,7 @@ object Cleaner {
     }
 
     /** قناع كلام: حروفه بحدّها ولونها الثاني، ونور هالته، وما فات الكاشف من صفوفه، بلا حروف جيرانه. [overArt]: تحته رسم لا يكمله إلا الترميم. */
-    private class Lettered(val mask: ByteMask, val size: Int, val overArt: Boolean)
+    private class Lettered(val mask: ByteMask, val size: Int, val overArt: Boolean, val glow: Int = 0)
 
     private fun letters(img: RgbImage, region: Region, gh: Int, others: ByteMask): Lettered {
         val ink = LetterMask.only(region.glyph, gh); val size = ink.height; val veiled = region.veil != null
@@ -192,7 +192,7 @@ object Cleaner {
         val art = !cut && (overDrawing(img, mask) || glow?.overArt == true)
         if (!cut) rows(img, mask, region.box)
         if (others.any()) { val keep = others.dilate(2); for (i in mask.data.indices) if (keep.data[i].toInt() != 0) mask.data[i] = 0 }
-        return Lettered(mask, size, art)
+        return Lettered(mask, size, art, glow?.reach ?: 0)
     }
 
     fun planErase(img: RgbImage, region: Region, siblings: List<Region>?) {
@@ -208,7 +208,9 @@ object Cleaner {
         val bare = if (region.bubble == null || region.veil != null) letters(img, region, gh, others) else null
         // فوق رسم ملوّن فيه خطوط (دم على سواد، أغصان، زخرفة، حافة لوحة): الترميم وحده يكمل ما تحته. التدرّج يغبّش الحافة، والنسخ من
         // الجوار يلصق مربعات. قورنا على 16 لوحة من فصل رسمي واحد: الترميم أفضل أو مساوٍ في كلها (المالك، 2 يناير 2027)
-        if (bare != null && bare.overArt) { region.veil = null; region.eraseMask = bare.mask; region.cleanMode = "lama"; return }
+        // إلا ما يصدق الغطاء على محيطه ولا يعبره إلا خيوط مطر رفيعة فوق دخان: الترميم هناك بقعة بلون آخر وثوانٍ ضائعة، والغطاء نظيف
+        val calm = bare != null && region.veil != null && bare.glow <= maxOf(3, region.veilRim) && !drifts(img, bare.mask, region.veil!!) && !solid(img, bare.mask, region.veil!!, gh)
+        if (bare != null && bare.overArt && !calm) { region.veil = null; region.eraseMask = bare.mask; region.cleanMode = "lama"; return }
 
         // ما رآه القارئ تحت عربي الطبقة هو ما تراه الصورة النهائية: لا قفزة، ولا CTD ولا LaMa
         if (region.veil != null) {
@@ -218,8 +220,12 @@ object Cleaner {
                 if (inside != null) for (i in m.data.indices) if (inside.data[i].toInt() == 0) m.data[i] = 0
             }
             // الغطاء قيس بين الحروف: توهّج أوسع مما حُسب يعطيه لونه هو، فيرسم لطخة مكان الكلام. ما حول القناع كله هو الشاهد
-            val glow = LetterMask.halo(img, core, gh)
-            if (glow > maxOf(3, region.veilRim) || drifts(img, region.eraseMask!!, region.veil!!)) {
+            val glow = LetterMask.halo(img, core, gh); val rim = maxOf(3, region.veilRim)
+            // هالة أوسع من الحد وما بعدها يصدق عليه الغطاء: يُمد القناع إليها. كانت ترسل إلى الترميم دخانًا هادئًا فيعود مستطيلًا بنيًا بعد ست ثوانٍ
+            if (glow > rim) { val wide = region.eraseMask!!.dilate(minOf(glow, maxOf(rim, gh / 3)) - rim + 1); val inside = region.bubble?.mask; if (inside != null) for (i in wide.data.indices) if (inside.data[i].toInt() == 0) wide.data[i] = 0
+                if (others.any()) { val keep = others.dilate(2); for (i in wide.data.indices) if (keep.data[i].toInt() != 0) wide.data[i] = 0 }
+                if (!drifts(img, wide, region.veil!!) && !solid(img, wide, region.veil!!, gh)) region.eraseMask = wide }
+            if (glow > rim && solid(img, region.eraseMask!!, region.veil!!, gh) || drifts(img, region.eraseMask!!, region.veil!!)) {
                 val mask = region.eraseMask!!
                 if (!trySmooth(img, region, mask, null, others.dilate(maxOf(3, gh / 4)))) restore(img, region, mask, others, gh)
                 return
@@ -227,7 +233,7 @@ object Cleaner {
             region.cleanMode = "veil"
             region.texture = TextureFill.plan(img, region.eraseMask!!, others.takeIf { it.any() }?.dilate(3), gh) { x, y, c -> region.veil!!.at(x, y, c) }
             // التدرّج لا يصدق على ما حول الكلام (إطار لوحة يمر تحته، رسم دقيق خلفه) ولا مثيل له: للترميم، لا لطخة بلونين
-            if (region.texture!!.rest.any() && (strays(img, region.texture!!.rest, region.veil!!) || crossed(img, region.texture!!.rest))) region.cleanMode = "lama"
+            if (region.texture!!.rest.any() && solid(img, region.texture!!.rest, region.veil!!, gh)) region.cleanMode = "lama"
             return
         }
 
@@ -298,12 +304,23 @@ object Cleaner {
         return n > 0 && v > 12
     }
 
-    /** نسبة ما يخطئه التدرّج بوضوح في محيط القناع. */
-    private fun strays(img: RgbImage, mask: ByteMask, veil: Veil): Boolean {
-        val b = mask.bounds() ?: return false; val w = img.width; val a = mask.dilate(1); val ring = mask.dilate(4); var n = 0; var off = 0
-        for (y in maxOf(0, b[1] - 4) until minOf(img.height, b[3] + 4)) for (x in maxOf(0, b[0] - 4) until minOf(w, b[2] + 4)) { val i = y * w + x; if (ring.data[i].toInt() == 0 || a.data[i].toInt() != 0) continue
-            n++; if ((0..2).any { Math.abs((img.data[i * 3 + it].toInt() and 255) - veil.at(x, y, it)) > 40 }) off++ }
-        return n > 0 && off > n * 0.05f
+    /**
+     * في محيط القناع رسم يخطئه التدرّج: شيء له عرض (شعر، جسم)، أو خط يطول (إطار لوحة، حافة نافذة)، أو كثرة منه. خيوط المطر وذرّات الدخان أرفع وأقصر
+     * من أن تُحسب: لا يُطلب لها ترميم، ولا يُفتقد منها خيط تحت العربي.
+     */
+    private fun solid(img: RgbImage, mask: ByteMask, veil: Veil, gh: Int): Boolean {
+        val b = mask.bounds() ?: return false; val w = img.width; val a = mask.dilate(1); val ring = mask.dilate(8); val off = ByteMask(w, img.height); var n = 0; var far = 0
+        for (y in maxOf(0, b[1] - 8) until minOf(img.height, b[3] + 8)) for (x in maxOf(0, b[0] - 8) until minOf(w, b[2] + 8)) { val i = y * w + x; if (ring.data[i].toInt() == 0 || a.data[i].toInt() != 0) continue
+            n++; if ((0..2).any { Math.abs((img.data[i * 3 + it].toInt() and 255) - veil.at(x, y, it)) > 32 }) { off.data[i] = 1; far++ } }
+        if (n == 0 || far == 0) return false
+        if (far > n * 0.16f || off.erode(2).count() > n * 0.004f) return true
+        // خط مستقيم يمر تحت الكلام قد لا يظهر منه في المحيط إلا طرفاه: يُتبع أفقيًا ورأسيًا إلى خارجه
+        val need = maxOf(60, gh * 5 / 2); fun c(x: Int, y: Int, q: Int) = img.data[(y * w + x) * 3 + q].toInt() and 255
+        fun far(x: Int, y: Int, u: Int, v: Int) = (0..2).any { Math.abs(c(x, y, it) - c(u, v, it)) > 32 }
+        fun runs(x: Int, y: Int, dx: Int, dy: Int): Boolean { var n = 1; for (side in intArrayOf(-1, 1)) { var k = 1; while (n < need) { val u = x + dx * side * k; val v = y + dy * side * k; if (u < 5 || v < 5 || u >= w - 5 || v >= img.height - 5) break
+            if (mask.data[v * w + u].toInt() == 0) { if (far(x, y, u, v) || !far(u, v, u + dy * 5, v + dx * 5) && !far(u, v, u - dy * 5, v - dx * 5)) break; n++ }; k++ } }; return n >= need }
+        for (y in maxOf(5, b[1] - 8) until minOf(img.height - 5, b[3] + 8)) for (x in maxOf(5, b[0] - 8) until minOf(w - 5, b[2] + 8)) if (off.data[y * w + x].toInt() != 0 && (runs(x, y, 1, 0) || runs(x, y, 0, 1))) return true
+        return false
     }
 
     private fun drawnIn(img: RgbImage, wide: ByteMask, tight: ByteMask): Boolean {

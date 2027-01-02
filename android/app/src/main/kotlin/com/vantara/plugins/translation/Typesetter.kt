@@ -77,7 +77,8 @@ class Typesetter(private val faces: Map<String, Face>, private val packs: Map<St
     }
     private class Word(val text: String, val i: Int, val heavy: Boolean, val scale: Double, val w: Double, val up: Double, val down: Double, val sticky: Boolean, val pause: Double)
     private class Set(val cost: Double, val cuts: List<IntArray>, val room: DoubleArray, val first: Double, val lead: Double, val across: Double, val down: Double, val full: Boolean)
-    private class Row(var words: MutableList<Word>, var w: Double, val size: Double, val face: String, var y: Double, val space: Double)
+    /** [dx]: إزاحة السطر عن محور المساحة، لقائمة تبدأ أسطرها من حد واحد. */
+    private class Row(var words: MutableList<Word>, var w: Double, val size: Double, val face: String, var y: Double, val space: Double, val dx: Double = 0.0)
 
     private val plain = HashMap<Map<String, String>, Map<String, String>>(); private val voiced = HashMap<Map<String, String>, Map<String, String>>()
     /** وجوه الحزمة لكل صوت. معرّف ينتهي بـ«~» عمل هادئ: كلها خط الحوار، والصراخ أثقله. */
@@ -142,6 +143,7 @@ class Typesetter(private val faces: Map<String, Face>, private val packs: Map<St
 
     private fun place(text: String, style: BubbleStyle, look: Look, tone: Tone, pack: String?, pageWidth: Int): LetterPlan? {
         if (tone.mood == "title" && '\n' in text) return card(text.split("\n"), tone, style, look, pack, pageWidth)
+        if ('\n' in text) listing(text.split("\n").filter { it.isNotEmpty() }, style, look, tone, pageWidth)?.let { return it }
         val plain = text.replace("\n", " "); val recipe = tone.recipe; val list = plain.split(" ")
         val marked = marks(tone.emphasis); val struck = marks(listOfNotNull(recipe?.hit))
         var big = 1.0
@@ -299,6 +301,24 @@ class Typesetter(private val faces: Map<String, Face>, private val packs: Map<St
         line.words[k] = Word(text, w.i, w.heavy, w.scale, m.w * w.scale, m.up * w.scale, m.down * w.scale, w.sticky, w.pause); line.w += (m.w * w.scale - w.w) * size
     }
 
+    /** قائمة: كل سطر في الأصل سطر، وشرحها في `listing` من lettering.js. */
+    private fun listing(parts: List<String>, style: BubbleStyle, look: Look, tone: Tone, pageWidth: Int): LetterPlan? {
+        if (parts.size < 2) return null
+        val rows = style.area; val face = faces[look.face]!!; val space = measure("\u00a0", look.face).w * face.gap; val tall = rows.half.size * rows.step
+        val lines = parts.map { part -> part.split(" ").mapIndexed { i, t -> val m = measure(t, look.face); Word(t, i, false, 1.0, m.w, m.up, m.down, false, 0.0) } }; val wide = lines.map { across(it, space) }
+        val long = wide.max(); val level = parts.count { ':' in it } * 2 >= parts.size
+        for (s in STEPS) {
+            val size = style.size * look.k * face.scale * s
+            if (size < min(pageWidth * LEGIBLE * 0.7, style.size.toDouble()) * face.scale) return null
+            val lead = max(face.lead * 1.04, (1 until lines.size).maxOf { i -> (lines[i - 1].maxOf { it.down } + lines[i].maxOf { it.up }) * 0.9 }) * size; val rise = face.asc * size
+            val high = (lines.size - 1) * lead + rise + face.desc * 0.35 * size; if (high > tall) continue
+            val first = rows.cy - high / 2 + rise
+            val placed = lines.mapIndexed { i, l -> Row(l.toMutableList(), wide[i] * size, size, look.face, first + i * lead, space, if (level) (long - wide[i]) * size / 2 else 0.0) }
+            if (placed.all { abs(it.dx) + it.w / 2 <= half(rows, it.y - rise * 0.92, it.y + face.desc * size * 0.3) + EASE_IN * size }) return dress(placed, style, look, size, tone.recipe)
+        }
+        return null
+    }
+
     private fun card(parts: List<String>, tone: Tone, style: BubbleStyle, look: Look, pack: String?, pageWidth: Int): LetterPlan? {
         val book = book(pack); val marked = tone.emphasis.map(::polish); var name = parts.indexOfFirst { it in marked }; if (name < 0) name = if (parts.size > 2) 1 else 0
         val rows = style.area; val tall = rows.half.size * rows.step; val wide = 2.0 * rows.half.max() * 0.94
@@ -329,7 +349,7 @@ class Typesetter(private val faces: Map<String, Face>, private val packs: Map<St
 
     /** كلمات السطر على خط واحد مستقيم، كلٌّ في مكانها: تقريب الخط بين كلمتين عبر المسافة يختلف بين المحركين. */
     private fun settle(line: Row, cx: Double, heavy: String, turn: IntArray): List<LetterPlan.Word> {
-        var right = cx + line.w / 2
+        var right = cx + line.dx + line.w / 2
         // قصّتا الخط الواحد تتناوبان على الكلمات (`cutOf` في lettering.js)
         fun cut(face: String) = faces[face]!!.cut?.let { if (turn[0]++ % 2 == 1) it else face } ?: face
         return line.words.map { word -> val w = word.w * line.size; val x = right - w / 2; right -= w + line.space * line.size; LetterPlan.Word(word.text, cut(if (word.heavy) heavy else line.face), x, line.y, line.size * word.scale, w, word.heavy) }
@@ -340,8 +360,8 @@ class Typesetter(private val faces: Map<String, Face>, private val packs: Map<St
         val turn = intArrayOf(0)
         val lines = rows.map { r ->
             val rise = r.words.maxOf { it.up } * r.size; val drop = r.words.maxOf { it.down } * r.size
-            box[0] = min(box[0], cx - r.w / 2); box[2] = max(box[2], cx + r.w / 2); box[1] = min(box[1], r.y - rise); box[3] = max(box[3], r.y + drop)
-            LetterPlan.Line(r.words.joinToString(" ") { it.text }, cx, r.y, r.w, r.size, r.face, rise, drop, settle(r, cx, look.heavy, turn))
+            val at = cx + r.dx; box[0] = min(box[0], at - r.w / 2); box[2] = max(box[2], at + r.w / 2); box[1] = min(box[1], r.y - rise); box[3] = max(box[3], r.y + drop)
+            LetterPlan.Line(r.words.joinToString(" ") { it.text }, at, r.y, r.w, r.size, r.face, rise, drop, settle(r, cx, look.heavy, turn))
         }
         // اللون للرسام أولًا: حرف لوّنه الأصل يبقى بلونه، مهما كانت النبرة أو الوصفة
         val ground = style.stroke?.color ?: style.glow?.color ?: style.paper; val free = neutral(style.fill); var fill = style.fill; var gradient: LetterPlan.Gradient? = null

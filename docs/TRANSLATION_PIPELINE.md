@@ -199,6 +199,7 @@ VANTARA_SYNC_URL=https://sync.… python -m vantara_worker.cli serve --port 8765
 | YOLOv8m-seg speech-bubble (kitsumed) | GPL-3.0 | أوزان فقط، خادم البيت |
 | LaMa manga (anime-manga-big-lama، ONNX من ogkalu) | Apache-2.0 | أوزان ONNX |
 | PP-OCRv5 (PaddleOCR، ONNX من ogkalu) | Apache-2.0 | أوزان ONNX |
+| PP-OCRv6_tiny_det (PaddlePaddle على Hugging Face، بلا تعديل، 1,780,590 بايت، sha256 `193bab7a…19f8`) | Apache-2.0 | العين الثانية على الجهاز، مرفقة في الـAPK |
 | manga-ocr (kha-white) | Apache-2.0 | أوزان ONNX |
 | Baloo Bhaijaan 2 | OFL-1.1 | مرفق في `fonts/` مع رخصته |
 | comic-translate، manga-image-translator، BallonsTranslator | Apache-2.0 / GPL-3.0 | `REFERENCE`: قُرئت شفرتها لاختيار الطرق (المعالجة القبلية لـLaMa، تنقية القناع بـOtsu، فصل الأسطر)؛ صفر كود منسوخ |

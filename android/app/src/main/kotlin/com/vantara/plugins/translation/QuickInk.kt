@@ -417,6 +417,27 @@ internal object QuickInk {
         return if (keep.isEmpty()) ls else lines(rest + keep, gh, win)
     }
 
+    /** حروف كُتبت تحت بعضها (لافتة، صيحة في عمود): تُصف بجانب بعضها على لون ما تحتها كي يقرأها قارئ الأسطر. null = ليست عمود حروف. */
+    fun stack(img: RgbImage, b: Box): RgbImage? {
+        if (b.h < b.w * 1.8f || b.w < 8) return null
+        val part = img.crop(b.x1, b.y1, b.x2, b.y2); val w = part.width; val h = part.height; val gray = part.gray(); val cut = ByteMask.otsu(gray, w, 0, 0, w, h)
+        val bright = gray.count { (it.toInt() and 0xff) > cut } < gray.size / 2
+        fun ink(i: Int) = ((gray[i].toInt() and 0xff) > cut) == bright
+        val rows = ArrayList<IntArray>()
+        for (y in 0 until h) { var n = 0; for (x in 0 until w) if (ink(y * w + x)) n++; if (n == 0 || n > w * 0.95f) continue; val last = rows.lastOrNull(); if (last != null && last[1] == y) last[1]++ else rows.add(intArrayOf(y, y + 1)) }
+        val tall = rows.maxOfOrNull { it[1] - it[0] } ?: return null
+        // نقطة «!» وما دون نصف الحرف تلحق بما فوقها
+        val cells = ArrayList<IntArray>(); for (r in rows) { val last = cells.lastOrNull(); if (r[1] - r[0] < tall * 0.45f && last != null && r[0] - last[1] < tall * 0.5f) last[1] = r[1] else if (r[1] - r[0] >= tall * 0.45f) cells.add(r) }
+        if (cells.size < 3 || tall > w * 1.8f) return null
+        val spans = cells.map { r -> var x0 = w; var x1 = 0; for (y in r[0] until r[1]) for (x in 0 until w) if (ink(y * w + x)) { if (x < x0) x0 = x; if (x >= x1) x1 = x + 1 }; x0 to x1 }
+        val gap = maxOf(2, tall / 6); val pad = maxOf(3, tall / 5); val paper = IntArray(3); var n = 0
+        for (i in gray.indices) if (!ink(i)) { for (q in 0..2) paper[q] += part.data[i * 3 + q].toInt() and 0xff; n++ }
+        val high = cells.maxOf { it[1] - it[0] }; val out = RgbImage(spans.sumOf { it.second - it.first } + gap * (spans.size - 1) + 2 * pad, high + 2 * pad, ByteArray((spans.sumOf { it.second - it.first } + gap * (spans.size - 1) + 2 * pad) * (high + 2 * pad) * 3) { (paper[it % 3] / maxOf(1, n)).toByte() })
+        var at = pad
+        for ((k, r) in cells.withIndex()) { val (x0, x1) = spans[k]; out.paste(part.crop(x0, r[0], x1, r[1]), at, pad + high - (r[1] - r[0])); at += x1 - x0 + gap }
+        return out
+    }
+
     /** صف نقاط وحده («...»): قارئ الأسطر يراه أرقامًا، ولا شيء فيه يُترجم. */
     fun onlyDots(ink: ByteMask): Boolean {
         val cs = components(ink, true).second

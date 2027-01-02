@@ -24,23 +24,27 @@ internal fun benchJpeg(img: RgbImage): ByteArray {
 
 object QuickBench {
     @JvmStatic fun main(args: Array<String>) {
-        val models = File(args[1]); val out = File(args[3]).apply { mkdirs() }; val times = args.getOrNull(4)?.toInt() ?: 3
+        lineEye(File(args[0])); val models = File(args[1]); val out = File(args[3]).apply { mkdirs() }; val times = args.getOrNull(4)?.toInt() ?: 3
         val det = Detector(File(models, "rtdetr-v4-s_int8.onnx")); val careful = LatinOcr(File(models, "ppocrv5-en-rec.onnx"), File(models, "ppocrv5-en-dict.txt"), quick = true)
         val assets = File(args[0], "android/app/src/main/assets/translation")
         val fast = when (args.getOrNull(5)) { "v5" -> careful; else -> LatinOcr(File(assets, "ppocrv6-tiny-latin.onnx"), File(assets, "ppocrv6-tiny-latin.txt"), quick = true) }
         val ocr = QuickReader.Readers(fast, careful)
         val pages = File(args[2]).listFiles()!!.filter { it.extension == "jpg" || it.extension == "png" }.sortedBy { it.name.drop(1).substringBefore("_").toIntOrNull() ?: 0 }
         val rows = ArrayList<String>(); val contract = org.json.JSONObject()
-        println("page\tdetect\tsweepWait\tsweepOcr\tink\tocr\ttotal\tlines\tregions\tflat\tcareful")
+        println("page\tdetect\tsweepWait\tsweepOcr\tink\tocr\ttotal\tlines\tregions\tflat\tcareful\teye\teyeArea\tsettledAt")
         for (f in pages) {
-            val img = loadRgb(f); var best = Perf(); var bestMs = Double.MAX_VALUE; var last: QuickPage? = null
+            val img = loadRgb(f); var best = Perf(); var bestMs = Double.MAX_VALUE; var last: QuickPage? = null; var settledAt = 0.0
             val px = object : PagePixels { override val width = img.width; override val height = img.height; override fun window(b: Box) = if (b.h == img.height) img else img.crop(b.x1, b.y1, b.x2, b.y2) }
             repeat(times + 1) { rep ->
-                val p = Perf(); val t = System.nanoTime(); last = QuickReader.page(px, f.name, det, ocr, p); val ms = (System.nanoTime() - t) / 1e6
-                if (rep > 0 && ms < bestMs) { bestMs = ms; best = p }
+                val p = Perf(); val t = System.nanoTime(); var early = 0.0; var told = emptyList<QuickRegion>()
+                last = QuickReader.page(px, f.name, det, ocr, p) { first -> early = (System.nanoTime() - t) / 1e6; told = first.regions }
+                // ما سُلّم أولًا باقٍ كما سُلّم: معرّفه ونصه
+                for (x in told) if (last!!.regions.none { it.id == x.id && it.source == x.source }) println("  تبدّل بعد التسليم: «${x.source}»")
+                 val ms = (System.nanoTime() - t) / 1e6
+                if ((rep > 0 || times == 0) && ms < bestMs) { bestMs = ms; best = p; settledAt = early }
             }
             val r = last!!.regions; val m = best.millis()
-            println("${f.name}\t${m["detect"]}\t${m["missingSweep"]}\t${m["missingOcr"]}\t${m["quickInk"]}\t${m["quickOcr"]}\t${bestMs.toInt()}\t${r.sumOf { it.lines.size }}\t${r.size}\t${r.count { it.flat }}\t${best.counts["ocrCareful"]}")
+            println("${f.name}\t${m["detect"]}\t${m["missingSweep"]}\t${m["missingOcr"]}\t${m["quickInk"]}\t${m["quickOcr"]}\t${bestMs.toInt()}\t${r.sumOf { it.lines.size }}\t${r.size}\t${r.count { it.flat }}\t${best.counts["ocrCareful"]}\t${m["eye"] ?: 0.0}\t${best.counts["eyeArea"]}\t${settledAt.toInt()}")
             contract.put(f.nameWithoutExtension, last!!.json { sheet -> benchJpeg(sheet).also { bytes -> File(out, f.nameWithoutExtension + ".sheet.jpg").writeBytes(bytes); println("  ورقة: ${sheet.width}×${sheet.height} ${bytes.size / 1024}KB لـ${r.count { x -> x.needsEyes }} منطقة") } })
             // ما يراه القارئ فوق المتدرّج قبل العربي: التغطية ممدودة ومقصوصة على الأسطر
             r.filter { it.cover != null && it.flat }.takeIf { it.isNotEmpty() }?.let { soft ->

@@ -13,7 +13,7 @@ object SeamBench {
     private fun norm(s: String) = s.uppercase().filter { it.isLetterOrDigit() }
 
     @JvmStatic fun main(args: Array<String>) {
-        val models = File(args[1]); val assets = File(args[0], "android/app/src/main/assets/translation")
+        lineEye(File(args[0])); val models = File(args[1]); val assets = File(args[0], "android/app/src/main/assets/translation")
         val det = Detector(File(models, "rtdetr-v4-s_int8.onnx"))
         val ocr = QuickReader.Readers(LatinOcr(File(assets, "ppocrv6-tiny-latin.onnx"), File(assets, "ppocrv6-tiny-latin.txt"), quick = true), LatinOcr(File(models, "ppocrv5-en-rec.onnx"), File(models, "ppocrv5-en-dict.txt"), quick = true))
         val each = args.getOrNull(4)?.toInt() ?: 6; val rnd = Random(5)

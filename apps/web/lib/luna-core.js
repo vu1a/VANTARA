@@ -112,11 +112,26 @@ export function validateGodTranslation(source, arabic) {
   if (!single && !many) return !cry || !words.some((w) => banned.test(w));
   return !words.some(w => banned.test(w)) && (!single || words.some(w => singular.test(w))) && (!many || words.some(w => plural.test(w)));
 }
+/** دعاء أو صيحة («Dear God, please save my son»): تتبدل كلمة النداء وحدها وتبقى الجملة. كانت الجملة كلها تصير «يا إلهي!» فيضيع ما طُلب. */
+const calledOut = (arabic) => {
+  let called = false;
+  return arabic.replace(/(يا\s+)?([\p{L}\p{M}]+)/gu, (all, call, token) => {
+    const match = banned.exec(strip(token));
+    if (!match) return all;
+    const preposition = match[2] ?? '';
+    // «بالرب» و«للرب» ليستا نداء
+    if (preposition) return `${match[1] ?? ''}${preposition === 'ل' ? 'لله' : `${preposition}الله`}`;
+    if (called && !call) return 'الله';
+    called = true;
+    return `${match[1] ?? ''}يا إلهي`;
+  });
+};
 export function safeGodTranslation(source, arabic) {
   const { single, many, cry } = need(source);
   if (validateGodTranslation(source,arabic)) return arabic;
-  if (cry && !single && !many) return 'يا إلهي!';
-  const replaced = (arabic ?? '').replace(/[\p{L}\p{M}]+/gu, token => {
+  const text = (arabic ?? '').trim();
+  if (cry && !single && !many) { const kept = calledOut(text); return text && validateGodTranslation(source, kept) ? kept : 'يا إلهي!'; }
+  const replaced = text.replace(/[\p{L}\p{M}]+/gu, token => {
     const clean = strip(token);
     if (!banned.test(clean)) return token;
     const match = banned.exec(clean);
@@ -127,6 +142,8 @@ export function safeGodTranslation(source, arabic) {
     return prefix + ruler + suffix;
   });
   if (validateGodTranslation(source,replaced)) return replaced;
+  // جملة صاغها المترجم بلا الكلمة ولا لفظ ممنوع فيها («God knows what he did» ← «لا أحد يعلم ما فعل»): سليمة، ولا تُستبدل بكلمة واحدة
+  if (text && !tokens(replaced).some((w) => banned.test(w)) && (String(source ?? '').match(/\p{L}+/gu) ?? []).length > 2) return replaced;
   // No valid translation to retain: a bounded safe term, never forbidden wording.
   return single && many ? 'حاكم وملوك' : many ? 'ملوك' : 'حاكم';
 }
@@ -217,7 +234,7 @@ export const LUNA_STREAM_PROMPT = `${LUNA_STYLE_RULES}What you receive: one or m
 What gets Arabic: the first rule of this team. For every region ask one thing: does the reader need this to follow the story? You decide it by understanding the scene, never by the container.
 - Needed, wherever it is lettered: anything a character says, whispers, cries or thinks, and anything a narrator tells. Much of it has no bubble: a thought floating beside a head, a mutter in small letters at someone's shoulder, a caption over a landscape, a scream drawn huge across the panel, a comic remark with an arrow. So do the message on a phone, the window of a system or a game, a name card, a caption of place or time, and a paper, headline, grave, door or sign that the scene stops to show, that someone reads or speaks of, or that tells where we are.
 - Left exactly as the artist drew it: the sound of a thing (an impact, a door, wind, footsteps), a logo, a brand on a shirt or a box, the shops and posters a street is dressed with, the credits, page numbers, and the names of sites and teams. These may sit on white or even in a frame, and they are still left.
-- In doubt about words lettered over the art: translate. In doubt about dressing in the background: leave it. An effect is a noise things make; a noise a throat makes is somebody's voice.
+- In doubt about words lettered over the art: translate. In doubt about dressing in the background: leave it. An effect is a noise things make, or a lone word naming a silent motion beside the one who does it (STARE, GLANCE, LEAN, STEP, FLINCH); a noise a throat makes is somebody's voice.
 
 What you return:
 - lines: first, every region of every page, in the order given, one string per region, six fields separated by |
@@ -229,7 +246,7 @@ What you return:
   kind: speech, thought (listener n: a remark about someone in the room as he, she or it that nobody reacts to, a plan, a doubt, a dry comment to himself; an inner monologue stays thought through all its bubbles, whatever their shape), narration (caption boxes, and box-less captions lettered over the art: the narrator's voice is always narration), sign (text that exists inside the scene and the reader needs: a letter, a phone screen, a cake, a door, a headline). And the kinds of what is left, always with the Arabic empty: sfx (the noise of things: BOOM, CLANG, 쾅, ドン), logo (a brand, an emblem, words on clothes or packaging that nobody speaks of), decor (background signs, posters, screens and papers nobody needs, numbers, plates), credit (authors, translators, publishers, copyright, page numbers, ads), watermark (the name or address of a site or a team).
   mood: what is really happening in the line, for the letterer. calm is the default and fits nine lines in ten; an exclamation mark alone is not a shout. tender: affection. playful: joking or teasing. broken: grief, tears, a voice giving way. angry; rage: fury out of control. vow: an oath, a promise of revenge. menace: a cold threat. fear: terror, a voice that trembles. blood: killing or dripping revenge spoken of, once or twice in a chapter. page: what the scene shows written by hand or in print: a book, a scroll, a letter, a diary, a newspaper. screen: a phone, a chat, a website, a broadcast caption. shout: truly yelled. scream: the loudest moment, a name cried out. whisper: spoken low. inhuman: a monster, spirit or machine speaking. system: a game or status window. title: a name card or chapter title. epic: grand box-less narration, never talk. lord: a villain or someone of towering presence speaking in his own voice, threatening or not; whoever the character list marks as lord is lord in every line he does not shout. memory: narration, or a character alone with himself, recalling with reverence a person or a time that is gone. Someone who tells another person about the past, however sad, is talking: calm. rage, vow and scream are rare: once or twice in a chapter.
   arabic: the translation. Empty only for the kinds that are left, and for a draft too broken to understand (an honest blank beats a guess).
-  A voice without words is speech too, framed or drawn large over the art, and no word anyone says stays foreign: a scream, a groan, a sob, a laugh, a sigh, a sniff, a name alone. Write what an Arab throat does there, as long and as loud as the original, never the English letters spelled out: pain and falling «آآآه!!»، «آخ!»; straining or choked «أغغ…»، «كخ…»; breathless «هاه… هاه…»; weeping «هِئ… هِئ…»، «آه… هئ…»; sniffing «هِفف…»; laughing «هاهاها!»، dry «هه.»; contempt «همف!»، «تشه.»; disgust «أفف…»; relief «أووف…»; startled «هاه؟!»، «آي!»; coughing «كح! كح!». When one word alone carries the blow, wrap it like *هذه*: at most one per page, usually none. A title keeps its layers on separate lines (\\n): epithet, *name*, relation.
+  A voice without words is speech too, framed or drawn large over the art, and no word anyone says stays foreign: a scream, a groan, a sob, a laugh, a sigh, a sniff, a name alone. Write what an Arab throat does there, as long and as loud as the original, never the English letters spelled out: pain and falling «آآآه!!»، «آخ!»; straining or choked «أغغ…»، «كخ…»; breathless «هاه… هاه…»; weeping «هِئ… هِئ…»، «آه… هئ…»; sniffing «هِفف…»; laughing «هاهاها!»، dry «هه.»; contempt «همف!»، «تشه.»; disgust «أفف…»; relief «أووف…»; startled «هاه؟!»، «آي!»; coughing «كح! كح!». When one word alone carries the blow, wrap it like *هذه*: at most one per page, usually none. A title keeps its layers on separate lines (\\n): epithet, *name*, relation. A draft already broken by \\n is a list (a status window, a reward, an order): as many lines back, in the same order, each label with its own value.
 - details: then, only for regions where one of these is known or true. speaker: the character speaking, by the name used in the character list, or null when unclear. source: the corrected original text when the draft was misread, else null. cut: true when the original text itself breaks off in the middle of a sentence and its rest is in no region here (a line the reading missed, or the next page), else false. Leave a region out when it has none of the three.
 - new_terms, characters: as described above; empty when nothing is new.
 - summaries: one short Arabic sentence per page on what happens, as context for the next pages. lang: the two-letter code of the language the page is printed in.
@@ -616,6 +633,17 @@ const CRIES = [
   [/^(?:k|g|kw|gw)u*(?:h|gh|k|hk|kh)+$|^(?:urk|gurk|ack|gack|크윽|큭|커헉|컥|윽)$/, () => 'أغغ'], [/^(?:u+r?g+h*|b+l+e+h+|e+w+|y+u+c*k+)$/, () => 'أفف'],
   [/^(?:u+h*n+h*|n+g+h*|m+p+h+|u+n*g+h+|m+m+p+h+|u+h+|끄응|으)$/, () => 'آه'], [/^(?:[gkyw]*y?a+r*g*h+|a{2,}|a+r+g+|으*아+악*|악|꺄+악*|끄아+악*)$/, (n, len) => `${'آ'.repeat(Math.min(5, Math.max(1, Math.round(len / 2))))}ه`],
 ];
+/** أصوات الأشياء بحروفها اللاتينية، بلا تكرار الحرف: ما يُرسم ضجيجًا ولا يقوله أحد. */
+const NOISES = new Set('clap tap bam bom thud thump clang clank clunk clink clak crash bang splash splosh whosh swosh swish wosh wizz fwip fwosh fwom rumble creak click clack ding dong tick tock buz bz bzt vrom zap pow slam smack thwack whack whap pof plop rustle screch ting shing step fshh fizz krash wham krak shrof'.split(' ').map((w) => w.replace(/(.)\1+/g, '$1')));
+/**
+ * صوت شيء مكتوب على الرسم بلا فقاعة («CLAP CLAP»، «BOOOM!»): حكمه معروف، فلا يُسأل عنه ولا يُدفع له ولا يُترجم خطأً. العين الثانية تقرأ هذه كلها،
+ * فصفحة جمهور يصفق فيها عشرون منها. في الفقاعة يبقى الحكم للمترجم: قد يقوله أحد.
+ */
+export const noiseAlone = (source) => { const words = String(source ?? '').toLowerCase().match(/\p{L}+/gu) ?? []; return words.length > 0 && words.every((w) => NOISES.has(w.replace(/(.)\1+/gu, '$1'))); };
+
+/** عنوان موقع مطبوع على الصفحة: يتكرر في كل صورة من الفصل. */
+const addressAlone = (source) => /(?:www\.|https?:|[\w-]+\.(?:com|net|org|to|io|me|gg|xyz|site)\b)/i.test(String(source ?? '')) && String(source).trim().split(/\s+/).length <= 3;
+
 /** «YUTA.» وحدها في فقاعة: نداء لا لافتة، وعربيها ثابت في قاموس العمل. */
 function nameAlone(source, memory) {
   const known = [...(memory?.characters ?? []).map((c) => [c.name, c.arabic]), ...(memory?.terms ?? []).filter((t) => t.kind === 'name').map((t) => [t.term, t.arabic])];
@@ -700,6 +728,8 @@ export async function runLunaGroup({ pages, context, memory, effort, tier, model
   const answers = new Map();
   // «…» و«?!» بلا كلام: تبقى كما رُسمت، ولا يُسأل عنها ولا تُعدّ ناقصة
   for (const a of all) if (!cropOf(a) && !/[\p{L}\p{N}]/u.test(a.region.source)) answers.set(a.i, { kind: 'sign', left: 'empty', mood: 'calm', arabic: null, emphasis: [], source: null });
+    else if (a.region.kind === 'free' && !a.region.reread && noiseAlone(a.region.source)) answers.set(a.i, { kind: 'sfx', left: 'effect', mood: 'calm', arabic: null, emphasis: [], source: null });
+    else if (a.region.kind === 'free' && !a.region.reread && addressAlone(a.region.source)) answers.set(a.i, { kind: 'credit', left: 'watermark', mood: 'calm', arabic: null, emphasis: [], source: null });
   /** فقاعات ردّ عنها النموذج بفراغ صريح (لا بث انقطع قبلها). */
   const blank = new Set();
   /** أصوات متكلمي هذه الصفحات كما سمعها المحرّر: lord أو inhuman. */
@@ -722,10 +752,15 @@ export async function runLunaGroup({ pages, context, memory, effort, tier, model
   let linesMs = null;
 
   const godOk = (a, hit) => validateGodTranslation(a.region.source, hit.arabic) && validateGodTranslation(hit.source ?? '', hit.arabic);
+  const send = (a, hit) => onRegion(a.page.key, { id: a.region.id, arabic: hit.arabic, kind: hit.kind, mood: hit.mood, emphasis: hit.emphasis, ...(hit.left && hit.arabic === null ? { left: hit.left } : {}), ...(a.read ? { source: a.region.source, lang: langOf(a.region.source) } : {}) });
+  /** ما عُرف حكمه هنا بلا سؤال: يخرج خبره بترتيب الصفحة مع ما حوله، ولا يُحسب «أول فقاعة». */
+  const settled = all.filter((a) => ['effect', 'watermark'].includes(answers.get(a.i)?.left));
+  const flush = (before = Infinity) => { while (settled.length && settled[0].i < before) { const a = settled.shift(); send(a, answers.get(a.i)); } };
   const emit = (a, hit) => {
+    flush(a.i);
     firstRegionMs ??= Math.max(0, clock() - began);
     linesMs = Math.max(0, clock() - began);
-    onRegion(a.page.key, { id: a.region.id, arabic: hit.arabic, kind: hit.kind, mood: hit.mood, emphasis: hit.emphasis, ...(hit.left && hit.arabic === null ? { left: hit.left } : {}), ...(a.read ? { source: a.region.source, lang: langOf(a.region.source) } : {}) });
+    send(a, hit);
   };
 
   /** آخر كلمة ليست كلمته بل كلمة جار قريب = الترقيم انزلق، والعربي لغيره. تصحيح OCR لا يطابق جارًا فيمر. */
@@ -740,17 +775,17 @@ export async function runLunaGroup({ pages, context, memory, effort, tier, model
    * بحرف في صفحتها أو التي تليها؛ والصيحة القصيرة تتكرر وهي كلام.
    */
   const letters = (text) => String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const echoed = (a) => {
-    const said = letters(a.region.source);
+  const echoed = (a, words) => {
+    const said = letters(words);
     return said.length >= 12 && all.some((b) => b !== a && Math.abs(b.page.number - a.page.number) <= 1 && letters(b.region.source) === said);
   };
 
-  async function ask(asked, { note = '', replace = false, drafts = null, beside = [], onLines = () => {} } = {}) {
+  async function ask(asked, { note = '', replace = false, drafts = null, beside = [], think = false, onLines = () => {} } = {}) {
     const byNumber = new Map(asked.map((a) => [a.i, a]));
     // المطبوع بجانب المقصوصة هو ما يعود به النموذج، ورقم المنطقة عندنا غيره
     const printed = asked.some(cropOf) ? new Map(asked.map((a) => [a.region.crop, a.i])) : null;
     const ours = (n) => (printed ? printed.get(n) ?? -1 : n);
-    const body = lunaRequestBody({ asked, context, memory, effort: drafts ? 'low' : effort, tier, model, note, drafts, polish, beside });
+    const body = lunaRequestBody({ asked, context, memory, effort: drafts || (think && effort === 'none') ? 'low' : effort, tier, model, note, drafts, polish, beside });
     calls++;
     let response;
     try { response = await call(body); } catch { return { status: 502, error: 'upstream' }; }
@@ -769,11 +804,15 @@ export async function runLunaGroup({ pages, context, memory, effort, tier, model
         seen.add(item.i);
         // قرأتها Luna من المقصوصة: نصها من الآن كغيره (للمحرّر والمطابقة والذاكرة)، ولا صورة ثانية
         if (cropOf(a)) {
+          const words = trimmed(item.last) ?? '';
+          const said = /[\p{L}\p{N}]/u.test(words);
+          // كتب لها كلام جارتها، أو عربيًا بلا أصله: ليس جوابًا لها، ولا دليل أنها فارغة. يُسأل عنها وحدها مرة قبل أن تُعدّ بلا كلام
+          const odd = said ? echoed(a, words) : /[\u0600-\u06FF]/.test(item.arabic);
+          if (odd && !blank.has(item.i)) { blank.add(item.i); return; }
           a.read = true;
-          a.region.source = trimmed(item.last) ?? '';
-          // رسم ظنه الكاشف نصًا، أو «!!!» وحدها: جواب، لا نقص. وعربي جاء معها هو لجارتها، وكذلك كلام الجارة نفسه عاد باسمها
-          if (echoed(a)) a.region.source = '';
-          if (!/[\p{L}\p{N}]/u.test(a.region.source)) { answers.set(item.i, { kind: 'sign', left: 'empty', mood: 'calm', arabic: null, emphasis: [], source: null }); emit(a, answers.get(item.i)); return; }
+          a.region.source = odd && said ? '' : words;
+          // رسم ظنه الكاشف نصًا، أو «!!!» وحدها: جواب، لا نقص
+          if (!/[\p{L}\p{N}]/u.test(a.region.source) && !(odd && !said && isBalloon(a.region))) { answers.set(item.i, { kind: 'sign', left: 'empty', mood: 'calm', arabic: null, emphasis: [], source: null }); emit(a, answers.get(item.i)); return; }
         }
         else if (drifted(a, item.last)) return;
         const touched = a.region.reread === 'touch';
@@ -787,7 +826,7 @@ export async function runLunaGroup({ pages, context, memory, effort, tier, model
         const cry = (balloon || touched) && !trimmed(item.arabic) ? cryArabic(a.region.source) ?? nameAlone(a.region.source, memory) : null;
         // ضغط عليه القارئ وطلب معناه: كلام يُرسم أيًا كان أصله
         if (cry || (touched && kind !== 'narration' && trimmed(item.arabic))) kind = 'speech';
-        const hit = { kind, mood: settledMood(kind, mood), ...splitEmphasis(kind === 'sfx' || kind === 'credit' ? null : tidyArabic(cry ?? trimmed(item.arabic), mood === 'title')), source: null };
+        const hit = { kind, mood: settledMood(kind, mood), ...splitEmphasis(kind === 'sfx' || kind === 'credit' ? null : tidyArabic(cry ?? trimmed(item.arabic), mood === 'title' || a.region.source.includes('\n'))), source: null };
         // من لا يخاطب أحدًا يحدّث نفسه
         if (hit.kind === 'speech' && item.who.endsWith('n') && !touched) hit.kind = 'thought';
         // كلام بلا عربي (أو فاصلة وحدها) ليس جوابًا: يبقى ما قبله ويُسأل عنه وحده
@@ -862,7 +901,7 @@ export async function runLunaGroup({ pages, context, memory, effort, tier, model
     });
   };
   const missing = () => all.filter((a) => (a.region.source.trim() || cropOf(a)) && !answers.has(a.i));
-  for (const a of all) if (answers.has(a.i)) emit(a, answers.get(a.i));
+  for (const a of all) if (answers.has(a.i) && !settled.includes(a)) emit(a, answers.get(a.i));
   const speaking = missing();
   /**
    * المقروء لا ينتظر صورة: نداءان معًا حين يجتمعان، وفقاعات النص تصل كما لو لم تكن هناك ورقة. وكل ورقة نداء: صفحة واحدة لا
@@ -884,7 +923,7 @@ export async function runLunaGroup({ pages, context, memory, effort, tier, model
     let failed = null;
     if (left.length) {
       if (pause) await sleep(pause);
-      failed = (await askAll(left, { note: LUNA_RETRY_NOTE })).find(Boolean) ?? null;
+      failed = (await askAll(left, { note: LUNA_RETRY_NOTE, think: true })).find(Boolean) ?? null;
       for (const a of missing()) if (blank.has(a.i)) splitFromLead(a);
     }
     const drafted = all.filter((a) => answers.get(a.i)?.arabic && !a.region.reread);
@@ -895,6 +934,7 @@ export async function runLunaGroup({ pages, context, memory, effort, tier, model
   }
   let following = null;
   const failures = await askAll(speaking, {}, () => { following ??= second(); });
+  flush();
   let failure = failures.find(Boolean) ?? null;
   // مرة واحدة: ما سقط، أو انقطع قبله البث، أو رد 5xx (504 عابر قيس فعلًا). رفض أو مفتاح أو رصيد لا تحله إعادة
   const hopeless = failure && (failure.http || failure.status !== 502);

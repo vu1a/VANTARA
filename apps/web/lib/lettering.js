@@ -542,6 +542,7 @@ export function roomFor(region, { pageWidth, pack } = {}) {
 
 function place(text, style, look, pageWidth, pack, mood, emphasis, recipe, measure) {
   if (mood === 'title' && text.includes('\n')) return card(text.split('\n'), emphasis, style, look, pack, pageWidth, recipe, measure);
+  if (text.includes('\n')) { const rows_ = listing(text.split('\n').filter(Boolean), style, look, pageWidth, recipe, measure); if (rows_) return rows_; }
   const plain = text.replace(/\n/g, ' ');
   const heavy = heavySet(plain, emphasis);
   const struck = heavySet(plain, recipe?.hit ? [recipe.hit] : null);
@@ -597,6 +598,27 @@ function place(text, style, look, pageWidth, pack, mood, emphasis, recipe, measu
   if (!recipe?.grow && !RIGID.has(mood)) stretch(lines, set.room, look, size, measure, DRAWN.has(mood));
   const plan = dress(lines.map((line, i) => ({ ...line, size, face: look.face, y: set.first + i * set.lead })), style, look, rows, size, space, recipe);
   return { ...plan, cramped: size < legible * 0.995 };
+}
+
+/**
+ * قائمة (نافذة حالة، مكافآت، طلب): كل سطر في الأصل سطر، بمقاس واحد. «الاسم: كذا» تبدأ كلها من حد واحد على اليمين كما يصفّها محرر، وغيرها في الوسط.
+ * null = لا تدخل بحجم يُقرأ: تعود كلامًا متصلًا كما كانت.
+ */
+function listing(parts, style, look, pageWidth, recipe, measure) {
+  if (parts.length < 2) return null;
+  const { rows } = style; const face = FACES[look.face]; const space = measure('\u00a0', look.face).w * face.gap; const tall = rows.half.length * rows.step;
+  const lines = parts.map((part) => { const words = part.split(' ').map((text, i) => ({ text, i, scale: 1, pause: 0, ...measure(text, look.face) })); return { words, w: words.reduce((a, w) => a + w.w + space, -space) }; });
+  const long = Math.max(...lines.map((l) => l.w)); const level = parts.filter((p) => p.includes(':')).length * 2 >= parts.length;
+  for (const s of STEPS) {
+    const size = style.size * (look.k ?? 1) * face.scale * s;
+    if (size < Math.min(pageWidth * LEGIBLE * 0.7, style.size) * face.scale) return null;
+    const lead = Math.max(face.lead * 1.04, ...lines.slice(1).map((l, i) => (Math.max(...lines[i].words.map((w) => w.down)) + Math.max(...l.words.map((w) => w.up))) * 0.9)) * size; const rise = face.asc * size;
+    const high = (lines.length - 1) * lead + rise + face.desc * 0.35 * size; if (high > tall) continue;
+    const first = rows.cy - high / 2 + rise;
+    const placed = lines.map((l, i) => ({ words: l.words, w: l.w * size, size, space, face: look.face, y: first + i * lead, dx: level ? ((long - l.w) * size) / 2 : 0 }));
+    if (placed.every((l) => Math.abs(l.dx) + l.w / 2 <= halfBetween(rows, l.y - rise * 0.92, l.y + face.desc * size * 0.3) + EASE_IN * size)) return dress(placed, style, look, rows, size, 0, recipe);
+  }
+  return null;
 }
 
 /** بطاقة تعريف: لقب آلي، ثم اسم يُكرَّم بخطه وأكبر، ثم صلة أصغر. كتلة واحدة على محور واحد. */
@@ -660,7 +682,7 @@ export function readable(fill, on) {
  * الكلمات عبر المسافة، وأندرويد يشكّل كلمة كلمة، فكان السطر نفسه يخرج بعرضين.
  */
 function settle(line, rows, gap) {
-  let right = rows.cx + line.w / 2;
+  let right = rows.cx + (line.dx ?? 0) + line.w / 2;
   return line.words.map((word) => { const w = word.w * line.size; const x = right - w / 2; right -= w + gap * line.size; return { text: word.text, heavy: !!word.heavy, x, y: line.y, size: line.size * word.scale }; });
 }
 
@@ -670,10 +692,10 @@ function dress(lines, style, look, rows, size, space, recipe) {
   let turn = 0; // قصّتا الخط الواحد تتناوبان على الكلمات: كلمة تتكرر لا تتمزّق بالشكل نفسه كأنها ختم
   const cutOf = (face) => (FACES[face].cut && turn++ % 2 ? FACES[face].cut : face);
   const out = lines.map((line) => {
-    box[0] = Math.min(box[0], rows.cx - line.w / 2); box[2] = Math.max(box[2], rows.cx + line.w / 2);
+    const at = rows.cx + (line.dx ?? 0); box[0] = Math.min(box[0], at - line.w / 2); box[2] = Math.max(box[2], at + line.w / 2);
     for (const w of line.words) { box[1] = Math.min(box[1], line.y - w.up * line.size); box[3] = Math.max(box[3], line.y + w.down * line.size); }
     const words = settle(line, rows, line.space ?? space).map(({ heavy, ...w }) => ({ ...w, family: family(cutOf(heavy ? look.heavy : line.face)) }));
-    return { text: line.words.map((w) => w.text).join(' '), x: rows.cx, y: line.y, width: line.w, size: line.size, family: family(line.face), words };
+    return { text: line.words.map((w) => w.text).join(' '), x: at, y: line.y, width: line.w, size: line.size, family: family(line.face), words };
   });
   // اللون للرسام أولًا: حرف لوّنه الأصل يبقى بلونه، مهما كانت النبرة أو الوصفة
   const ground = style.stroke?.color ?? style.glow?.color ?? style.paper ?? '#ffffff';

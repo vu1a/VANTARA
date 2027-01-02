@@ -114,11 +114,14 @@ internal class QuickRegion(
 }
 
 /** صفحة قُرئت بالمرحلة السريعة؛ تكفي وحدها للتبييض والرسم لاحقًا. */
-internal class QuickPage(val pageHash: String, val width: Int, val height: Int, val regions: List<QuickRegion>, val detections: List<Detection>, val coverageUnknown: Int) {
+internal class QuickPage(val pageHash: String, val width: Int, val height: Int, val regions: List<QuickRegion>, val detections: List<Detection>, val coverageUnknown: Int,
+    /** سجل التغطية: كل ما رأته عين ولم يصر منطقة، وسببه. */
+    val left: List<QuickReader.Left> = emptyList()) {
     val textless get() = regions.none { it.status == "pending" }
     /** [jpeg]: ترميز الورقة، من المنصة. الورقة تُبنى من المقصوصات عند الطلب ولا تُحفظ. */
     fun json(jpeg: (RgbImage) -> ByteArray): JSONObject = QuickEyes.sheet(regions).let { sheet -> JSONObject().put("pageHash", pageHash).put("width", width).put("height", height).put("textless", textless)
         .put("coverageUnknown", coverageUnknown).put("regions", JSONArray().also { a -> regions.forEach { a.put(it.json(height, sheet?.numbers?.get(it.id), jpeg)) } })
+        .apply { if (left.isNotEmpty()) put("left", JSONArray().also { a -> left.forEach { l -> a.put(JSONObject().put("box", JSONArray().put(l.box.x1).put(l.box.y1).put(l.box.x2).put(l.box.y2)).put("why", l.why).put("score", Math.round(l.score * 100) / 100.0).apply { if (l.text.isNotEmpty()) put("text", l.text) }) } }) }
         .put("edges", QuickSeam.edges(this).let { JSONObject().put("top", it.top).put("bottom", it.bottom) })
         .apply { sheet?.let { put("sheet", JSONObject().put("mediaType", "image/jpeg").put("data", java.util.Base64.getEncoder().encodeToString(jpeg(it.image))).put("width", it.image.width).put("height", it.image.height)) } } }
 }
