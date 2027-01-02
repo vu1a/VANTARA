@@ -158,7 +158,7 @@ internal class Pipeline(private val context: Context, private val store: ModelSt
     }
     /** الشرائح كلها: الصفحة كما لو قُرئت دفعة واحدة، وتُحفظ. بعضها: أولها، ولا يُحفظ. */
     override fun joined(o: Opened, parts: List<QuickStrip.Part>): QuickPage =
-        QuickStrip.join(o.hash, o.pixels.width, o.pixels.height, o.spans, parts).also { if (parts.size == o.spans.size) synchronized(quicks) { quicks[o.hash] = it } }
+        QuickStrip.join(o.hash, o.pixels.width, o.pixels.height, o.spans, parts) { val perf = Perf(); QuickReader.whole(o.pixels, o.hash, o.spans, it, engine(perf).second, perf) }.also { if (parts.size == o.spans.size) synchronized(quicks) { quicks[o.hash] = it } }
 
     /** حد صورتين متتاليتين. النسختان المكمّلتان تحلان محل ما حُفظ للصفحتين، فيرسم كل نصف في صورته. null = لا تغيير. */
     internal fun seam(above: File, below: File, up: QuickPage, down: QuickPage, apart: Boolean, perf: Perf): QuickSeam.Joined? {

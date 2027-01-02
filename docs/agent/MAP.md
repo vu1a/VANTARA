@@ -236,7 +236,7 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `QuickReader.kt` ~800L — exports: QuickReader
 - `QuickRegions.kt` ~150L — exports: QuickRegions
 - `QuickSeam.kt` ~200L — exports: QuickSeam
-- `QuickStrip.kt` ~40L — exports: QuickStrip
+- `QuickStrip.kt` ~30L — exports: QuickStrip
 - `QuietThreads.kt` ~50L — exports: QuietThreads, Motion
 - `Regions.kt` ~150L — exports: Bubble, Region, Regions
 - `RenderSafety.kt` ~50L — exports: RenderSafety
@@ -1332,7 +1332,7 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `collectors.ts` ~350L — Server-side release collectors. Publication dates come from providers, never the scan clock. — exports: COLLECTOR_AGENT, teamxCards, teamxChapters, collectTimelines — tests: audit-20261222.integration.test.ts, collectors.integration.test.ts, manga-sites.test.ts
 - `conversations.ts` ~450L — المحادثات الخاصة والمجموعات. الهجرة 0078 تشرح الجداول، و`apps/web/lib/message-crypto.js` يشفر ما فيها. — exports: MAX_GROUPS, groupLook, PAIR_VAULT_MS, CONVERSATION_TABLES, conversationScope, directId, PROMOTE_OWNER, conversationStatements +7 — tests: conversations.integration.test.ts
 - `db-errors.ts` ~30L — عطل القاعدة ليس جوابًا. نفاد حصة D1 اليومية أو قاعدة مشغولة يرمي كل استعلام: الرد 503 برمز ثابت، لا «غير مع… — exports: ifMissing, unavailableResponse
-- `index.ts` ~3.8kL — exports: commitAtNextRevision, privacyFrom, SOCIAL_GRACE_MS, publishDue, ensureOwnerBadge, OBSERVE_DAILY_EVENTS, isInternalRef, MAX_WORK_EDITIONS +6 — tests: activity-cost.integration.test.ts, activity-integrity.integration.test.ts, atomic-sync.integration.test.ts, authorization.test.ts +37
+- `index.ts` ~3.9kL — exports: commitAtNextRevision, privacyFrom, SOCIAL_GRACE_MS, publishDue, ensureOwnerBadge, OBSERVE_DAILY_EVENTS, isInternalRef, MAX_WORK_EDITIONS +6 — tests: activity-cost.integration.test.ts, activity-integrity.integration.test.ts, atomic-sync.integration.test.ts, authorization.test.ts +37
 - `latest-threads.ts` ~250L — الخيطان الرفيعان لآخر التحديثات المحلي (خطة 27 نوفمبر، المرحلة 7). الخادم لا يكشف ولا يقرر، يحفظ ويوزّع فقط: — exports: handleBackupGet, handleBackupPut, handleBackupEventsPost, INTERNAL_DEVICE_HEADER, handleSignalsPost, handleSignalsGet — tests: audit-20261222.integration.test.ts, d1-read-paths.test.ts
 - `manga-sites.ts` ~150L — «آخر التحديثات» للمانجا من الخادم نفسه: كانت المواقع العربية (عدا TeamX وMangaDex) — exports: MANGA_SITES, madaraCards, ikenWorks, swatWorks, readSite, siteReport — tests: manga-sites.test.ts
 - `member-return.ts` ~200L — بعد قبول الانضمام (قرار المالك، 5 ديسمبر 2026): «أنشئ حسابك» فوق، وتحته حسابات الخادم. — exports: ARCHIVE_IDLE_MS, returnableAccounts, createMemberAccount, restoreArchived, lastActiveAt, archiveAccount

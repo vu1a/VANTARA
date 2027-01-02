@@ -522,9 +522,9 @@ html .v35 .fd-filters > .sx-tab { min-height: 44px; padding: 0; border: 0; backg
   .v35 #majlis > :is(#majlisBody, #socialNotifs) { padding-bottom: calc(var(--dock-space) + 16px) !important; }
   .v35 #majlis .ms-stage { grid-area: 1 / 2 / -1 / 2; min-height: 0; border-inline-start: 1px solid var(--line); }
   /* خط بين العمودين يُمسك ويُسحب: لا يُرى حتى يقف عليه المؤشر */
-  .v35 #majlis .ms-grip { z-index: 5; width: 14px; margin-inline-start: -7px !important; cursor: col-resize; touch-action: none; }
+  .v35 #majlis .ms-grip { z-index: 5; width: var(--sp-16); margin-inline-start: calc(-1 * var(--sp-8)) !important; cursor: col-resize; touch-action: none; }
   .v35 #majlis .ms-grip--side { display: block; grid-area: 1 / 2 / -1 / 2; justify-self: start; }
-  .v35 .ms-grip::after { content: ''; position: absolute; inset-block: 0; width: 3px; margin-inline-start: 5px; background: var(--text-3); opacity: 0; transition: opacity 120ms; }
+  .v35 .ms-grip::after { content: ''; position: absolute; inset-block: 0; inset-inline-start: 50%; width: 3px; background: var(--text-3); opacity: 0; transition: opacity 120ms; }
   .v35 .ms-grip:is(:hover, :focus-visible, .is-held)::after { opacity: 1; }
   .v35 .ms-grip:focus-visible { outline: none; }
   .v35 .ms-row { width: calc(100% - 12px); margin-inline: var(--sp-6); padding-inline: var(--sp-12); border-radius: var(--r-lg); }

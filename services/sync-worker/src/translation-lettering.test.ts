@@ -42,7 +42,7 @@ describe('God rule applies only to matching English words', () => {
   it('a prayer keeps what it asks for: only the forbidden word changes, never the sentence', () => {
     const plea = 'Dear God, please save my son.';
     for (const [said, kept] of [['يا رب، أرجوك أنقذ ابني.', 'يا إلهي، أرجوك أنقذ ابني.'], ['ربّي، أرجوك أنقذ ابني.', 'يا إلهي، أرجوك أنقذ ابني.'], ['أرجوك يا ربّ أنقذ ابني.', 'أرجوك يا إلهي أنقذ ابني.'], ['أتوسل للرب أن ينقذ ابني.', 'أتوسل لله أن ينقذ ابني.']]) {
-      expect(safeGodTranslation(plea, said)).toBe(kept); expect(validateGodTranslation(plea, kept)).toBe(true);
+      expect(safeGodTranslation(plea, said!)).toBe(kept); expect(validateGodTranslation(plea, kept!)).toBe(true);
     }
   });
   it('a sentence rebuilt without the word is a translation, not a violation to be cut down to one word', () => {

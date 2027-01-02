@@ -2325,7 +2325,8 @@ export function statementsFor(
       if ((avatarKey && !isMediaHash(avatarKey)) || !look) return null;
       if (!name && !avatarKey && !look.any) return null;
       const OWNER = ownerSql(ctx);
-      const may = `(${OWNER} OR (EXISTS (SELECT 1 FROM majlis_meta WHERE id = 'main' AND edit_by = 'all') AND EXISTS (SELECT 1 FROM server_profile WHERE id = 1)
+      // جهاز المالك الذي لم يثبت كلمة مروره لا يمر من باب الأعضاء: يُسأل عنها كما كان (owner-proof.ts)
+      const may = ctx.ownerLimited ? OWNER : `(${OWNER} OR (EXISTS (SELECT 1 FROM majlis_meta WHERE id = 'main' AND edit_by = 'all') AND EXISTS (SELECT 1 FROM server_profile WHERE id = 1)
                      AND EXISTS (SELECT 1 FROM accounts WHERE user_id = ?)))`;
       const edits = name || avatarKey || look.banner !== undefined;
       return [
@@ -2340,7 +2341,7 @@ export function statementsFor(
                banner_key = CASE WHEN ? THEN excluded.banner_key ELSE majlis_meta.banner_key END,
                updated_by = excluded.updated_by, updated_at = excluded.updated_at, rev = excluded.rev`,
           )
-          .bind(name, avatarKey, look.banner ?? null, userId, now, rev, userId, userId, look.banner === undefined ? 0 : 1)] : []),
+          .bind(name, avatarKey, look.banner ?? null, userId, now, rev, userId, ...(ctx.ownerLimited ? [] : [userId]), look.banner === undefined ? 0 : 1)] : []),
         ...(look.editBy ? [db.prepare(`UPDATE majlis_meta SET edit_by = ?, rev = ? WHERE id = 'main' AND ${OWNER}`).bind(look.editBy, rev, userId)] : []),
         db
           .prepare(

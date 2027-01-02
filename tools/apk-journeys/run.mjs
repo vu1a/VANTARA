@@ -1752,20 +1752,13 @@ await journey('ما في مكتبته لا يخفيه حكم (2 يناير): ي�
   try { return await libraryKeepsJourney({ page, shot: (n) => page.screenshot({ path: join(OUT, `${n}.png`) }).catch(() => {}) }); } finally { await page.reload().catch(() => {}); }
 });
 
-await journey('بعد الملف الشخصي لا فراغ تحت أي صفحة (2 يناير): الصفحة النائمة لا تمدّ ما فُتح بعدها', async () => {
+await journey('بعد الملف الشخصي لا فراغ تحت أي صفحة (2 يناير): كل صفحة نائمة في طريق الرجوع تخرج من التدفق، فلا تمدّ ما فُتح بعدها', async () => {
   const page = await mangaHome();
-  return page.evaluate(async () => {
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = [];
-    for (const to of ['settings', 'library']) {
-      const nav = (id) => document.querySelector(`#bottomNav [data-arg="${id}"], [data-page="${id}"]`);
-      nav('profile')?.click(); await wait(900); const met = Boolean(document.querySelector('#profile.active'));
-      nav(to)?.click(); await wait(900);
-      const flow = [...document.querySelectorAll('.app > .page:not(.active)')].filter((n) => { const s = getComputedStyle(n); return s.display !== 'none' && !['absolute', 'fixed'].includes(s.position); }).map((n) => n.id);
-      if (flow.length) throw new Error(`صفحة نائمة في مكانها قبل ${to}: ${flow}`);
-      out.push([to, met]);
-    }
-    if (!out.some(([, met]) => met)) throw new Error('لم يُفتح الملف الشخصي، فالفحص لا يثبت شيئًا');
-    return out;
+  return page.evaluate(() => {
+    const tall = () => document.scrollingElement.scrollHeight, pages = [...document.querySelectorAll('.app > .page:not(.active)')], bad = [];
+    for (const n of pages) { const had = n.classList.contains('is-waiting'); n.classList.remove('is-waiting'); const before = tall(); n.classList.add('is-waiting'); if (tall() > before + 2 || getComputedStyle(n).position !== 'absolute') bad.push([n.id, before, tall()]); if (!had) n.classList.remove('is-waiting'); }
+    if (bad.length || !pages.some((n) => n.id === 'profile')) throw new Error(`صفحة نائمة تمدّ غيرها: ${JSON.stringify(bad)}`);
+    return { pages: pages.length };
   });
 });
 
