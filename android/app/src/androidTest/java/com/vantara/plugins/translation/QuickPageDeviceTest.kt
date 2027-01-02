@@ -47,6 +47,26 @@ class QuickPageDeviceTest {
 
     @Test fun realPageIsReadWithoutHeavyModelsAndNoEnglishRemains() = readsThenErases(fixture("source-real-magician.jpg"), listOf("MAGICIAN", "TRUTH"), "quick-magician.png")
 
+    /**
+     * شريط ويبتون طويل بنماذج الجوال الحقيقية: أول كلامه يُسلَّم قبل أن تُقرأ بقيته، والكاملة هي نفسها لو قُرئ دفعة واحدة. الصفحة الحقيقية مكررة
+     * ثلاثًا في صورة واحدة.
+     */
+    @Test fun aLongStripSpeaksBeforeItIsReadToItsEnd() {
+        val page = BitmapFactory.decodeFile(fixture("source-real-magician.jpg").absolutePath)!!
+        val strip = Bitmap.createBitmap(page.width, page.height * 3, Bitmap.Config.ARGB_8888).also { b -> val c = Canvas(b); repeat(3) { c.drawBitmap(page, 0f, (it * page.height).toFloat(), null) } }
+        val file = File(context.cacheDir, "strip.jpg").also { f -> f.outputStream().use { strip.compress(Bitmap.CompressFormat.JPEG, 95, it) } }; page.recycle(); strip.recycle()
+        val store = ModelStore(context); store.requireInstalled(); val probe = Pipeline(context, store, InferenceWork.CONFIRM)
+        try {
+            val whole = probe.quick(probe.open(file, Perf()), Perf()); probe.unload()
+            val reads = PageReads(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + QuietThreads.dispatcher(4, "strip-test")), PriorityGate(2), probe)
+            val (first, all) = kotlinx.coroutines.runBlocking { val r = reads.of(file, Perf(), null, true); r.start.await() to r.whole.await() }
+            assertFalse("the whole strip was awaited", first.whole); assertTrue(all.whole)
+            assertTrue(english(first.page), english(first.page).contains("MAGICIAN"))
+            assertEquals(whole.regions.map { it.id to it.source }, all.page.regions.map { it.id to it.source })
+            val ids = all.page.regions.map { it.id }.toSet(); assertTrue("what was sent first changed its name", first.page.regions.all { it.id in ids })
+        } finally { probe.unload(); file.delete() }
+    }
+
     /** صفحة يُعرف أصلها تحت الكلام: لوحة بتنقيط شاشي فوقها كلام بحدّ أبيض، وفقاعتان ملتصقتان. [words]: يُكتب الكلام أم يبقى الأصل. */
     private fun drawn(words: Boolean): Bitmap = Bitmap.createBitmap(900, 1300, Bitmap.Config.ARGB_8888).also { b ->
         val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG); c.drawColor(Color.WHITE)

@@ -120,6 +120,18 @@ export function createRuntimeCapacityController({ now = () => Date.now(), envelo
     updateGrade({ healthyObservation: true });
   }
 
+  /**
+   * أندرويد قال إن حرارته تبدّلت (PowerManager، وله تباطؤه قبل أن يقولها): تُصدَّق فورًا صعودًا ونزولًا. كانت تُعرف من نتيجة صفحة تُقرأ فقط،
+   * فجوال وقف عمله لأنه سخن لا يعرف أنه برد.
+   */
+  function observeThermal(status) {
+    if (!hasNumber(status) || Number(status) < 0 || Number(status) === state.thermal) return;
+    state.thermal = Number(status);
+    const wanted = rawGrade();
+    if (wanted !== state.grade) { state.grade = wanted; state.healthySamples = 0; state.lastGradeChange = now(); }
+    emitDecision(true);
+  }
+
   function observeLuna({ latencyMs = 0, status = 200 } = {}) {
     if (latencyMs > 0 && status !== 409) state.lunaMs = ewma(state.lunaMs, latencyMs, 0.25);
     if (status === 429 || status === 503) {
@@ -222,7 +234,7 @@ export function createRuntimeCapacityController({ now = () => Date.now(), envelo
 
   function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
   emitDecision(true);
-  return { heat, observePerf, observeLuna, withNetworkAdmission, networkLimit, telemetry, compactTelemetry, subscribe };
+  return { heat, observePerf, observeThermal, observeLuna, withNetworkAdmission, networkLimit, telemetry, compactTelemetry, subscribe };
 }
 
 export const runtimeCapacity = createRuntimeCapacityController();

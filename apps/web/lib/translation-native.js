@@ -115,12 +115,32 @@ export async function removeModels() {
   return p.removeModels();
 }
 
+/** القارئ يلف الآن أو سكن: الجهاز يؤخر الثقيل ويخفف الكشف. محرك أقدم بلا الدالة: لا شيء. */
+export function tellMotion(moving) {
+  const p = plugin();
+  if (typeof p?.motion === 'function') void Promise.resolve(p.motion({ moving })).catch(() => {});
+}
+let thermalListener = null;
+/** حرارة الجوال لحظة تتبدّل (0 لا شيء … 6 إيقاف)، مستمع واحد للتطبيق كله. محرك أقدم لا يرسلها: تبقى من نتيجة كل صفحة. */
+export function watchThermal(fn) {
+  const p = plugin();
+  if (typeof p?.addListener !== 'function' || thermalListener) return;
+  thermalListener = Promise.resolve(p.addListener('thermal', (e) => fn(e?.status))).catch(() => { thermalListener = null; });
+}
+/** إطارات اللف كما عرضها الجوال، وحال شاشته وطاقته وحرارته (Debug وحده). null = لا يقيسها. */
+export async function frameReport() {
+  const p = plugin();
+  if (typeof p?.frames !== 'function') return null;
+  const out = await p.frames().catch(() => null);
+  return out?.translating ? out : null;
+}
+
 /** الصفحة السريعة (العقد 2 في مكتب الترجمة): كشف وقراءة فقط، ومعها موضع العربي ولونه لكل منطقة. */
 export const quickPageAvailable = () => typeof plugin()?.quickPage === 'function';
 /** null = لا إضافة هنا. الفشل يُرمى، و«models» في رسالته = نماذج ناقصة. */
-export async function quickPage({ path, pageHash = null, chapterKey = null, pageIndex = null, priority = 'high', thumbnail = true }) {
+export async function quickPage({ path, pageHash = null, chapterKey = null, pageIndex = null, priority = 'high', thumbnail = true, doubt = 0, part = false }) {
   if (!quickPageAvailable()) return null;
-  return plugin().quickPage({ path, pageHash, priority, thumbnail, ...where(chapterKey, pageIndex) });
+  return plugin().quickPage({ path, pageHash, priority, thumbnail, ...(doubt ? { doubt } : {}), ...(part ? { part } : {}), ...where(chapterKey, pageIndex) });
 }
 
 /**

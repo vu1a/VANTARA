@@ -30,6 +30,24 @@ describe('runtime capacity controller', () => {
     expect(c.networkLimit()).toBeGreaterThan(0);
   });
 
+  it('believes Android the moment it says the phone got hot or cooled, without waiting for a page to be read, and wakes whoever stopped', () => {
+    const c = createRuntimeCapacityController({ now: () => 0 });
+    let woken = 0;
+    c.subscribe(() => { woken += 1; });
+    c.observeThermal(3);
+    expect([c.heat(), woken]).toEqual([2, 1]);
+    c.observeThermal(2);
+    expect([c.heat(), woken]).toEqual([1, 2]);
+    c.observeThermal(0);
+    expect([c.heat(), c.telemetry().grade, woken]).toEqual([0, 0, 3]);
+    c.observeThermal(0); c.observeThermal(-1); c.observeThermal(undefined);
+    expect([c.heat(), woken]).toEqual([0, 3]);
+    // ذاكرة ضاقت ليست حرارة: برودته لا ترفعها
+    c.observePerf({ thermal: 3, heapMb: 250, heapLimitMb: 256, stages: {} }, 'quick');
+    c.observeThermal(0);
+    expect(c.heat()).toBe(2);
+  });
+
   it('uses hysteresis before restoring capacity', () => {
     let now = 0;
     const c = createRuntimeCapacityController({ now: () => now });

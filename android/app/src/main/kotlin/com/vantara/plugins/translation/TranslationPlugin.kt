@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit
  *   quickPage({ path, thumbnail?, doubt?, part? }) → { pageHash, width, height, textless, coverageUnknown, regions, thumbnail, perf }  كشف وقراءة فقط
  *     `part`: شريط طويل يرجع بأول ما فيه كلام ومعه `more: true`، والنداء التالي بلا `part` يرجع به كاملًا. `doubt`: مصغّرة إن كانت قراءة أقل ثقة منه
  *   motion({ moving })  القارئ يلف الآن: الثقيل ينتظر والكشف يخف ([Motion])
+ *   حدث `thermal` { status }: حرارة الجوال لحظة تتبدّل (0 لا شيء … 6 إيقاف)
  *   frames() → { refreshHz, maxHz, powerSave, thermal, translating, quiet, … }  إطارات اللف فعلًا ([FrameWatch])، Debug وحده
  *     منطقة `needsEyes` لم يثق الجهاز بقراءتها (أي لغة): `crop` رقم مقصوصتها في `sheet`، وLuna تقرؤها وتترجمها
  *   quickSeam({ above:{path}, below:{path}, apart? }) → { changed, above, below, shared }  فقاعة مقطوعة بين صورتين
@@ -137,6 +138,7 @@ class TranslationPlugin : Plugin() {
     override fun handleOnDestroy() {
         TranslationJobService.stop(context)
         frameWatch?.close()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) thermalWatch.value?.let { runCatching { power?.removeThermalStatusListener(it) } }
         deviceLuna.cancelAll()
         scope.launch { unloadAll() }
         super.handleOnDestroy()
@@ -186,6 +188,7 @@ class TranslationPlugin : Plugin() {
     /** القارئ يُفتح أو صفحة عمل تُترجم: المحرك والاتصال يجهزان بينما تصل قائمة الصفحات. ما تعذّر هنا يقوله أول طلب حقيقي. */
     @PluginMethod
     fun warmUp(call: PluginCall) {
+        thermalWatch.value
         scope.launch { runCatching { deviceLuna.connect() } }
         scope.launch { val perf = Perf(); runCatching { quickGate.run(PriorityGate.BACKGROUND, perf) { probePipeline.warm(perf) } }; call.resolve(JSObject().put("loadMs", perf.millis()["load"] ?: 0.0)) }
     }
@@ -202,7 +205,7 @@ class TranslationPlugin : Plugin() {
                 val file = File(path)
                 require(file.exists()) { "page file missing" }
                 val perf = Perf()
-                val thermalWait = coolDown(perf)
+                val thermalWait = if (high(call)) 0L else coolDown(perf)
                 val reading = reads.of(file, perf, pageOf(call), high(call))
                 val page = if (call.getBoolean("part", false) == true) reading.start.await() else reading.whole.await()
                 val more = !page.whole
@@ -468,15 +471,19 @@ class TranslationPlugin : Plugin() {
     }
 
     /** حرارة الجوال (0 لا شيء … 6 إيقاف). */
-    private fun thermal(): Int {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return -1
-        val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager ?: return -1
-        return pm.currentThermalStatus
+    private fun thermal(): Int = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) -1 else { thermalWatch.value; power?.currentThermalStatus ?: -1 }
+    private val power get() = context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+
+    /** من فتح القارئ: كل تبدّل في حرارة الجوال يصل إلى الخط لحظته (حدث `thermal`)، فيتمهل درجة درجة ويعود حين يبرد ولو لم يكن يقرأ. */
+    private val thermalWatch = lazy {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null
+        else android.os.PowerManager.OnThermalStatusChangedListener { notifyListeners("thermal", JSObject().put("status", it)) }
+            .takeIf { l -> runCatching { power!!.addThermalStatusListener(l) }.isSuccess }
     }
 
     /**
      * الجوال ساخن جدًا (SEVERE فأعلى): مهلة قصيرة قبل الصفحة بدل خنقه حتى يبطئ
-     * كل شيء. يرجع زمن الانتظار.
+     * كل شيء. يرجع زمن الانتظار. الصفحة أمام القارئ لا تنتظرها.
      */
     private suspend fun coolDown(perf: Perf): Long {
         var waited = 0L
