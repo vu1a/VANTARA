@@ -151,6 +151,36 @@ describe('streaming batcher', () => {
     expect(s.calls[1].body.pages[0].before).toEqual(['A4', 'B4']);
   });
 
+  it('the last pages of a chapter go side by side into the empty places, not one after the other in a single request', async () => {
+    const s = server();
+    let more = 1;
+    const b = createTextBatcher(never, { streamRequest: s.streamRequest, waitMs: 20, chunkWaitMs: 1000, maxInFlight: 6, expectMore: () => more });
+    for (const i of [1, 2, 3, 4, 5]) void b.enqueueTextPage(page(i));
+    await tick(40);
+    expect(s.calls).toHaveLength(0); // صفحات أخرى قادمة: تنتظرها فيحمل النداء أكثر
+    more = 0;
+    b.poke();
+    await tick(40);
+    expect(s.calls.map((c) => c.body.pages.length)).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it('only pages nobody is about to read ask for the half price, and a page about to be read takes its company with it', async () => {
+    const s = server();
+    const b = createTextBatcher(never, { streamRequest: s.streamRequest, waitMs: 0, maxInFlight: 1 });
+    void b.enqueueTextPage(page(9));
+    await tick();
+    void b.enqueueTextPage(page(1), { interactive: true });
+    await tick();
+    expect(s.calls.map(({ body: { calm, urgent, background } }) => [calm, urgent, background])).toEqual([[true, undefined, undefined], [undefined, true, undefined]]);
+    void b.enqueueTextPage(page(2));
+    void b.enqueueTextPage(page(3), { soon: true });
+    s.calls[0].page(9);
+    s.calls[0].end();
+    await tick(20);
+    expect(s.calls[2].body.pages.map((p) => p.pageHash)).toEqual(['h2', 'h3']);
+    expect(s.calls[2].body.calm).toBe(undefined);
+  });
+
   it('pre-translation never delays what is being read', async () => {
     const s = server();
     const b = createTextBatcher(never, { streamRequest: s.streamRequest, maxInFlight: 2, waitMs: 0, limits: { maxPages: 1 } });

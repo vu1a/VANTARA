@@ -295,11 +295,13 @@ export function createTextBatcher(request, {
     };
     let failure = { status: 0, body: { error: 'offline' } };
     try {
-      const before = linesBefore(group[0].page);
+      const before = [...linesBefore(group[0].page), ...(group[0].page.before ?? [])].slice(-8);
       const pages = group.map((flight, i) => i === 0 && before.length ? { ...flight.page, before } : flight.page);
       const line = new AbortController();
       const silent = setTimeout(() => line.abort(), idleMs);
-      const answer = await streamRequest('/v1/translate/text-batch', { pages, stream: true, ...(group[0].background ? { background: true } : direct ? { urgent: true } : {}) }, { signal: line.signal })
+      // لا أحد يقف على هذه الصفحات الآن: نصف السعر بالنموذج نفسه وبزمن قريب (`lunaTierOf`)
+      const calm = !direct && !group.some((flight) => flight.soon);
+      const answer = await streamRequest('/v1/translate/text-batch', { pages, stream: true, ...(group[0].background ? { background: true } : direct ? { urgent: true } : calm ? { calm: true } : {}) }, { signal: line.signal })
         .finally(() => clearTimeout(silent));
       if (answer.status === 404 || answer.status === 405) {
         // خادم أقدم من الدفعات: كل صفحة وحدها بالمسار القديم
@@ -427,10 +429,20 @@ export function createTextBatcher(request, {
     }
   }
 
+  /**
+   * آخر صفحات الفصل: لا رفيقات قادمة والأماكن فارغة، فتُقسم عليها. كانت تذهب معًا في نداء واحد يكتبها صفحة بعد صفحة، فتُنهي الفصل وحدها بعد
+   * ثوانٍ وخمسة أماكن فارغة بجانبها.
+   */
+  function shareOf(start, key) {
+    const left = pending.filter((entry) => identity(entry.page) + Boolean(entry.background) === key);
+    return !streamRequest || pending[start].background || left.some((entry) => expecting(entry.page) > 0) ? limits.maxPages : Math.max(1, Math.ceil(left.length / Math.max(1, window - active)));
+  }
+
   function planAt(start) {
     const first = pending[start];
     if (!first) return null;
     const key = identity(first.page) + Boolean(first.background);
+    const most = shareOf(start, key);
     const indexes = [start];
     let budget = pageBudget(first.page);
     if (exceeds(budget, limits)) return { indexes, budget, ready: true };
@@ -439,6 +451,7 @@ export function createTextBatcher(request, {
     for (let i = start + 1; i < pending.length && !ready; i++) {
       const next = pending[i];
       if (identity(next.page) + Boolean(next.background) !== key) continue;
+      if (indexes.length >= most) { ready ||= Date.now() - first.queuedAt >= deadlineOf(first); break; }
       const combined = addBudget(budget, pageBudget(next.page));
       if (exceeds(combined, limits)) {
         // The next compatible page proves this batch cannot grow further, so
