@@ -296,6 +296,13 @@ describe('الأصل والقصة شاهدان على الصوت', () => {
     try { const layers = [...letterSvg(plan, 't').children], ghosts = layers.filter((n) => n.getAttribute('opacity')); expect(ghosts).toHaveLength(6); for (const g of ghosts) { expect(Number(g.getAttribute('opacity'))).toBeLessThan(0.2); expect(g.getAttribute('transform')).toMatch(/^translate\(0 /); } expect(layers.at(-1).getAttribute('opacity')).toBeNull(); }
     finally { globalThis.document = real; }
   });
+  // مراجعة 2 يناير 2027: كتلة الأصل قُيّد بها الحجم كله، فنزل العربي من 29 إلى 24 وحوله ورق فارغ
+  it('كلام يملأ فقاعته في الأصل لا يصغر بسبب كتلته: الحجم نفسه بها وبلاها', () => {
+    for (const [w, h, block, text] of [[420, 280, [294, 150], texts.talk], [520, 380, [360, 240], texts.long], [620, 200, [430, 100], texts.talk]]) {
+      const rows = area(540, 600, w, h), free = set(text, { rows }, { mood: 'calm' }), held = set(text, { rows, block }, { mood: 'calm' });
+      expect(held.size, text).toBe(free.size);
+    }
+  });
   it('العربي لا يكبر عن كتلة الأصل، ولحظة كبّرها الخطّاط تملأ مكانها', () => {
     const rows = area(540, 600, 800, 700), wide = (p) => Math.max(...p.lines.map((l) => l.width)), tall = (p) => p.box[3] - p.box[1];
     const small = set('هيا بنا', { rows, block: [150, 60] }, { mood: 'calm' }); expect(wide(small)).toBeLessThanOrEqual(150 * 1.25); expect(tall(small)).toBeLessThan(60 * 1.2 + small.size);

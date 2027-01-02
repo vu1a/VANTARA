@@ -249,12 +249,15 @@ export function createConversations({ sync, keys = createMessageKeys(), now = Da
       if (e.file && !mediaId) {
         const sent = await sendFile(e).catch((error) => ({ error }));
         guard(mine);
-        if (sent.error) {
+        // الصورة زينة على بطاقة العمل: مساحته ممتلئة فتصل البطاقة بلا صورة ولا تقف كلها. والصورة والصوت وحدهما هما الرسالة: يُقال له
+        if (sent.error?.status === 413 && e.content?.work) { const { media: _, ...bare } = e.content; content = bare; e.file = null; }
+        else if (sent.error) {
           if ([413, 400].includes(sent.error.status)) { await keepEntry({ ...e, failed: sent.error.status === 413 ? 'too_large' : 'rejected' }); emit(); } else retryLater();
           continue;
+        } else {
+          if (!sent.id) continue; // المحادثة لم يعرفها الخادم بعد: الملف بعدها
+          mediaId = sent.id; content = { ...content, media: { ...content.media, ...sent.secret } };
         }
-        if (!sent.id) continue; // المحادثة لم يعرفها الخادم بعد: الملف بعدها
-        mediaId = sent.id; content = { ...content, media: { ...content.media, ...sent.secret } };
       }
       const key = await sendingKey(e.conv, mine);
       const box = await sealMessage({ key, conv: e.conv, id: e.id, from: me, identity, content });

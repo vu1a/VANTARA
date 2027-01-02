@@ -147,7 +147,8 @@ export function createReaderFrame($ctx) {
             chapter: readerTogetherSection().state.row.chapter,
             pages: [...readerTogetherSection().state.frame.entries()].map(([index, page]) => ({ index, url: page.url ?? '', imageUrl: page.imageUrl ?? null })),
             message: message.value,
-            hiddenFrom: [...hidden],
+            // لشخص: تُخفى عن كل من عداه، كالترشيح (messages/store.js). خادم أقدم لا يعرف «بينكما» ويعرف الإخفاء
+            hiddenFrom: target ? friends.map((f) => f.userId).filter((id) => id !== target.userId) : [...hidden],
           }),
         );
         closeSheet();

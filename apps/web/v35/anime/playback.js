@@ -105,7 +105,8 @@ export function createAnimePlayback(ctx) {
           seriesTitle: it.title || 'أنمي',
           coverUrl: it.poster ?? null,
           message: null,
-          hiddenFrom: [],
+          // كلقطة المانجا: لشخص تُخفى عن كل من عداه، فخادم أقدم لا يعرضها لغيره
+          hiddenFrom: it.toId ? deps.sync.rows('accounts').map((r) => r.user_id).filter((id) => id && id !== userId && id !== it.toId) : [],
           chapterLabel: label,
           chapterNumber: ep,
         });

@@ -1,6 +1,7 @@
 import { resolveObjectURL } from 'node:buffer';
 import { afterEach, describe, expect, it } from 'vitest';
 import { device, offline, realServer } from '../test-support/real-sync.js';
+import { buildFramePayload } from './frame.js';
 
 const open = [];
 afterEach(() => { for (const p of open.splice(0)) { p.chat.stop(); p.kill(); } });
@@ -283,6 +284,34 @@ describe('ما يُرسل لشخص يبقى بينكما', () => {
     for (let i = 0; i < 40 && !B.store.mediaUrl(m.media); i += 1) await new Promise((r) => { setTimeout(r, 10); });
     expect(await resolveObjectURL(B.store.mediaUrl(m.media)).text()).toBe('إطار رآه المرسل');
     expect(server.one('SELECT data FROM conversation_media').data).not.toContain(Buffer.from(bytes).toString('base64'));
+  });
+});
+
+// مراجعة قبل Stable (2 يناير 2027)
+describe('ما يُرسل لشخص: ما لا يجوز أن يقع', () => {
+  const work = { ref: 'anime:16498', title: 'العمالقة', cover: 'c', at: { label: 'الحلقة 5', number: 5 } };
+  it('مساحة المرسل على الخادم ممتلئة: البطاقة وكلامها يصلان بلا صورة، والصورة وحدها تقول له لماذا وقفت', async () => {
+    const { server, A, B, a, b, conv } = await pair();
+    server.db.prepare('INSERT INTO conversation_media (id, conv_id, owner_id, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('full', conv, a, 25 * 1024 * 1024, 'x', Date.now());
+    const still = { bytes: new TextEncoder().encode('إطار'), type: 'image/webp', width: 1280, height: 720 };
+    await A.store.recommend({ userIds: [b] }, { work, body: 'شف هذا', still });
+    A.store.send(conv, { type: 'image', file: still.bytes, media: { type: 'image/webp', width: 1, height: 1 } });
+    await round(A, B); await texts(B, conv);
+    const got = B.store.messages(conv).filter((m) => m.type !== 'system');
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ type: 'work', from: a, body: 'شف هذا', work: { title: 'العمالقة' } });
+    expect(got[0].media).toBeUndefined();
+    expect(A.store.messages(conv).find((m) => m.type === 'image')).toMatchObject({ failed: 'too_large' });
+  });
+  it('لقطة مانجا لشخص: لا تظهر في مجلس مرسلها ولو قبل أن تصل الخادم، ولا عند ثالث', async () => {
+    const { server, A, B, a, b, conv } = await pair(), c = await server.account('charlie'), C = await phone(server, 'device-charlie-01', 'charlie', c);
+    await round(C, A);
+    A.sync.enqueue('frame.send', buildFramePayload({ toId: b, sourceId: 's', manga: { url: '/m', title: 'الجدار' }, chapter: { url: '/c', name: 'الفصل 3', chapterNumber: 3 }, pages: [{ index: 0, url: '/p' }], message: 'شف', hiddenFrom: [c] }));
+    const frames = (p, where) => p.store.messages(where).filter((m) => m.type === 'frame').length;
+    expect([frames(A, 'server'), frames(A, conv)]).toEqual([0, 1]);
+    await round(A, B, C);
+    expect([frames(A, 'server'), frames(A, conv), frames(B, 'server'), frames(B, conv), frames(C, 'server')]).toEqual([0, 1, 0, 1, 0]);
+    expect(server.one('SELECT hidden_json h, from_id f FROM frames')).toMatchObject({ h: JSON.stringify([c]), f: a });
   });
 });
 

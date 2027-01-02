@@ -361,7 +361,7 @@ export const PROJECTIONS = {
           pages_json: JSON.stringify(p.pages ?? []),
           message: p.message ?? null,
           hidden_json: JSON.stringify(p.hiddenFrom ?? []),
-          audience: 'MAJLIS',
+          audience: p.toId ? 'PRIVATE' : 'MAJLIS', // كما يكتبه الخادم: كان ما يُرسل لشخص يظهر في المجلس عند مرسله حتى تصل المزامنة
           created_at: op.at ?? now(),
           _pending: true,
         },
@@ -386,7 +386,7 @@ export const PROJECTIONS = {
           chapter_label: p.chapterLabel ?? null,
           chapter_number: p.chapterNumber ?? null,
           hidden_json: JSON.stringify(p.hiddenFrom ?? []),
-          audience: 'MAJLIS',
+          audience: p.toId ? 'PRIVATE' : 'MAJLIS', // كما يكتبه الخادم: كان ما يُرسل لشخص يظهر في المجلس عند مرسله حتى تصل المزامنة
           state: 'SENT',
           created_at: op.at ?? now(),
           _pending: true,

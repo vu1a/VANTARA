@@ -567,7 +567,9 @@ function place(text, style, look, pageWidth, pack, mood, emphasis, recipe, measu
   // لحظة خاصة كبّرها الخطّاط تملأ مكانها كما ملأته، ولا تزيد عنه
   const staged = style.odd && mood && mood !== 'calm' && !SMALL_VOICE.has(mood) && style.block;
   // يكبر في حدود ما كبر الأصل: كلمة صغيرة في فقاعة واسعة قصدها الخطّاط
-  const fitsBlock = (next, at) => !style.block || (next.cuts.length * next.lead <= style.block[1] * (staged ? 1 : LOUD.has(mood) ? 1.7 : 1.2) + at * 0.35 && Math.max(...next.cuts.map(([i, j]) => words.slice(i, j).reduce((a, w) => a + w.w + space, -space) * at)) <= style.block[0] * (staged ? 1.1 : LOUD.has(mood) ? 1.4 : 1.25));
+  // والقيد لما تركه الخطّاط صغيرًا وحوله فراغ وحده: كلام يملأ فقاعته يأخذ راحته كما كان، وإلا صغر العربي كله (قيس 29 صار 24، مراجعة 2 يناير 2027)
+  const roomy = staged || (style.block && style.block[0] < Math.max(...rows.half) * 2 * 0.6 && style.block[1] < rows.half.length * rows.step * 0.5);
+  const fitsBlock = (next, at) => !roomy || (next.cuts.length * next.lead <= style.block[1] * (staged ? 1 : LOUD.has(mood) ? 1.7 : 1.2) + at * 0.35 && Math.max(...next.cuts.map(([i, j]) => words.slice(i, j).reduce((a, w) => a + w.w + space, -space) * at)) <= style.block[0] * (staged ? 1.1 : LOUD.has(mood) ? 1.4 : 1.25));
   // الجملة القصيرة تأخذ راحتها: تكبر عن متن الصفحة ما بقي حولها ورق كما في فقاعات المراجع (العرض نحو 0.73 من الفقاعة والارتفاع نحو نصفها)
   // وفقاعة منقوشة أو شفّافة تتسع كالبيضاء: الأحرف فيها كانت أصغر من عمل الفريق المحترف مرة ونصفًا (المالك، 2 يناير 2027)
   if ((!SMALL_VOICE.has(mood) && style.role !== 'whisper') || staged) for (const g of staged ? [2.2, 1.9, 1.65, 1.45, 1.3, 1.15] : ROOMY) {
@@ -582,8 +584,7 @@ function place(text, style, look, pageWidth, pack, mood, emphasis, recipe, measu
     for (const s of STEPS) {
       const at = Math.max(floor, target * s);
       const next = setAt(words, space, at, face, rows, tight, lean);
-      // أكبر من كتلة الأصل وما زال فوق الحد المريح: ينزل درجة
-      if (next && at > legible * 1.02 && !fitsBlock(next, at)) continue;
+      // الكتلة حدّ للتكبير (أعلاه) لا للحجم نفسه: العربي يُقسم أسطرًا غير أسطر الإنجليزي، فكان الحد ينزل به إلى أصغر حجم وحوله ورق فارغ (مراجعة 2 يناير 2027)
       if (next && (!set || next.cost + 0.02 * spare < set.cost)) { set = next; size = at; }
       // دون الحد المريح لا ترف: أكبر ما يدخل، ولو انتهى سطر بحرف جر
       if (set && (floor < legible || (!set.full && !flawed(words, set.cuts)) || ++spare > 2)) break;

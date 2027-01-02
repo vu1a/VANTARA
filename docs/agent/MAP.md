@@ -547,7 +547,7 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `follow-time.js` ~150L — Native time is journaled independently of the WebView, then handed off durably. — exports: nativeFollowTime, setReaderTime, listenFollowForeground, mergeCredits, flushFollowTime, FLUSH_EVERY_MS, collectFollowTime — tests: follow-time.test.js
 - `force-update.js` ~400L — شاشة التحديث الإجباري — VANTARA (Android وWindows). — exports: LATEST_RELEASE_URL, showForceUpdate, isForceUpdateActive, _resetForceUpdateForTests — tests: audit-playback-20261223.test.js, batch7-engineering-loop.test.js, force-update.test.js
 - `frame-pages.js` ~100L — صفحات الفريم على هذا الجهاز: تُجلب من مصدرها مرة، ثم تُقرأ من القرص. بطاقة المحادثة تعرض الصفحة المرسلة نفس… — exports: createFramePages — tests: frame-pages.test.js
-- `frame.js` ~100L — «فريم» في الواجهة — التقاط صفحات من القارئ، وبناء ما يُرسل، وفتحه عند الصديق. — exports: MAX_FRAME_PAGES, createFrameCapture, buildFramePayload, pageAtViewport, frameIdFromLink, resolveFramePages — tests: frame.test.js
+- `frame.js` ~100L — «فريم» في الواجهة — التقاط صفحات من القارئ، وبناء ما يُرسل، وفتحه عند الصديق. — exports: MAX_FRAME_PAGES, createFrameCapture, buildFramePayload, pageAtViewport, frameIdFromLink, resolveFramePages — tests: conversations.test.js, frame.test.js
 - `freeze-log.js` ~80L — مسجّل حبسات الواجهة على جهاز المستخدم نفسه (Debug وحده). مقطع المالك (31 ديسمبر 2026) فيه 14 ثانية لا يرد ف… — exports: FREEZE_MS, createFreezeLog, phoneSide, freezeLog — tests: freeze-log.test.js
 - `gate-policy.js` ~20L — الحساب الذي دخله **هذا الجهاز** آخر مرة: تبدأ به شاشة «من يتابع؟». مفتاحه منفصل عن جلسة المزامنة لأن `signO… — exports: rememberedGateAccount, rememberGateAccount — tests: gate-policy.test.js
 - `home-catalogs.js` ~80L — كتالوجات يضعها الشخص على رئيسيته غير كتالوجات إضافاته: تصنيف، أو قائمة جاهزة، أو قائمة من اختياره. ومعها صو… — exports: MAX_OWN, MAX_LIST, worldsOf, SHELVES, cleanOwn, cleanArt, sameSpec, ownId +2 — tests: catalog-sets.test.js, home-catalogs.test.js, manga-kinds.test.js
@@ -1026,7 +1026,7 @@ hold the sections of the closure file beside them; open the section, not the clo
 ## apps/web/v35/reader/
 - `actions.js` ~80L — الأفعال والرجوع (section of reader.js openSmartReader) — exports: actions, destroy, pagedStep
 - `chapter.js` ~650L — (section of reader.js openSmartReader) — exports: announce, appendNext, chapterError, goNext, loadSlot, loadingBlock, makeSegment, nav +13 — tests: read-elsewhere.test.js, reader-page-once.test.js, web-findings-medium.test.js, web-findings-rest.test.js
-- `frame.js` ~200L — فريم (section of reader.js openSmartReader) — exports: enterFrameMode, exitFrameMode, openFrameSend, paintFrame
+- `frame.js` ~200L — فريم (section of reader.js openSmartReader) — exports: enterFrameMode, exitFrameMode, openFrameSend, paintFrame — tests: frame-send.test.js
 - `menu.js` ~200L — قائمة ⋮ (section of reader.js openSmartReader) — exports: openMenu, openTogetherInvite, workNow
 - `scroll-progress.js` ~250L — (section of reader.js openSmartReader) — exports: afterProgress, bindScrub, flushProgress, observePages, updateProgress — tests: reader-usage-pace.test.js
 - `scroll-stalls.js` ~30L — (section of reader.js openSmartReader) — exports: openStalls

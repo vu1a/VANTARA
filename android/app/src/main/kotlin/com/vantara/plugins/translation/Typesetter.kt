@@ -161,7 +161,8 @@ class Typesetter(private val faces: Map<String, Face>, private val packs: Map<St
         var set: Set? = null; var size = target
         // نظير `staged` و`fitsBlock` في lettering.js
         val block = style.block; val loud = tone.mood in LOUD; val staged = style.odd && !tone.mood.isNullOrEmpty() && tone.mood != "calm" && tone.mood !in SMALL_VOICE && block != null
-        fun fitsBlock(next: Set, at: Double) = block == null || (next.cuts.size * next.lead <= block.second * (if (staged) 1.0 else if (loud) 1.7 else 1.2) + at * 0.35 && next.cuts.maxOf { (i, j) -> across(words.subList(i, j), space) * at } <= block.first * (if (staged) 1.1 else if (loud) 1.4 else 1.25))
+        val roomy = staged || block != null && block.first < (rows.half.maxOrNull() ?: 0) * 2 * 0.6 && block.second < rows.half.size * rows.step * 0.5
+        fun fitsBlock(next: Set, at: Double) = block == null || !roomy || (next.cuts.size * next.lead <= block.second * (if (staged) 1.0 else if (loud) 1.7 else 1.2) + at * 0.35 && next.cuts.maxOf { (i, j) -> across(words.subList(i, j), space) * at } <= block.first * (if (staged) 1.1 else if (loud) 1.4 else 1.25))
         // الجملة القصيرة تأخذ راحتها: تكبر عن متن الصفحة ما بقي حولها ورق كما في فقاعات المراجع (العرض نحو 0.73 من الفقاعة والارتفاع نحو نصفها)
         if (tone.mood !in SMALL_VOICE && style.role != "whisper" || staged) for (g in if (staged) STAGED else ROOMY) {
             val next = setAt(words, space, target * g, face, rows, 1.0, lean) ?: continue
@@ -172,7 +173,7 @@ class Typesetter(private val faces: Map<String, Face>, private val packs: Map<St
             var spare = 0
             for (s in STEPS) {
                 val at = max(floor, target * s); val next = setAt(words, space, at, face, rows, tight, lean); val held = set
-                if (next != null && at > legible * 1.02 && !fitsBlock(next, at)) continue
+                // الكتلة حدّ للتكبير (أعلاه) لا للحجم نفسه (نظيره وسببه في lettering.js)
                 if (next != null && (held == null || next.cost + 0.02 * spare < held.cost)) { set = next; size = at }
                 // دون الحد المريح لا ترف: أكبر ما يدخل، ولو انتهى سطر بحرف جر
                 if (set != null && (floor < legible || (!set.full && !flawed(words, set.cuts)) || ++spare > 2)) break
