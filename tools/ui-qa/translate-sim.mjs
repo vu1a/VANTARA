@@ -1,6 +1,7 @@
 // فصل كامل بساعة وهمية: خط الصفحة (translate-line.js) وطابور Luna (translate-batch.js) حقيقيان، والصور والجهاز وOpenAI بدائل
 // بأزمنة مقيسة. يجيب في ثوانٍ عن «ماذا يفعل هذا الحد بفصل من 200 صفحة على جواله؟» بلا متصفح ولا مفتاح ولا كلفة.
-//   node tools/ui-qa/translate-sim.mjs [--pages 100] [--window 6] [--asking 24] [--chunk 2500] [--copy 62.7] [--read 1.6] [--limit 12] [--heat 1] [--leave 30] [--job] [--drops 0.2] [--no-review]
+// `chapter`: اكتمل رد آخر صفحة بنظرة المحرّر. `readable`: آخر صفحة صارت تُقرأ كلها بالعربي، وهو ما يراه القارئ. `--lanes`: كاشف لكل صفحة (تقدير)
+//   node tools/ui-qa/translate-sim.mjs [--pages 100] [--lanes] [--window 6] [--asking 24] [--chunk 2500] [--copy 62.7] [--read 1.6] [--limit 12] [--heat 1] [--leave 30] [--job] [--drops 0.2] [--no-review]
 // `--drops`: نسبة صفحات النص التي سقطت فيها خمس فقاعات لخمسة أسباب. يعدّ نداءات المراجعة الذاتية وما بقي أجنبيًا، ويقدّر كلفتها.
 // الأزمنة: الكشف من تقرير S23 (30 ديسمبر 2026: 1.00 ث لصفحة نص و0.69 بلا نص، اثنتان معًا)، وLuna من 3 فصول حقيقية من حاسوب
 // (أول سطر 0.75 ث، ثم 165مث للفقاعة، ثم نظرة المحرّر 5.5-6.8 ث وهي بعد ظهور العربي)، و180مث بين نداء وآخر لأن ممر الكشف كان مشغولًا 87%).
@@ -42,15 +43,20 @@ export function virtualClock() {
 
 export const S23 = Object.freeze({
   image: 900, quickText: 1000, quickBlank: 690, overhead: 180, render: 800, renderArt: 3000, contention: 0.35,
-  first: 750, region: 165, tail: 6000,
+  first: 750, region: 165, tail: 6000, parallel: 2,
 });
+/**
+ * الجوال نفسه بكاشف لكل صفحة (2 يناير 2027). **تقدير**: أزمنة S23 أعلاه مضروبة في نسبة ما قاسه ChapterBench على الحاسوب بين التقسيمين (الصفحة
+ * الواحدة أطول، وأربع معًا). الحكم لتقرير الجوال.
+ */
+export const S23_LANES = Object.freeze({ ...S23, quickText: 1150, quickBlank: 850, parallel: 4 });
 
 /**
  * `limit`: نداءات في الدقيقة قبل 429 (null = بلا حد). `read`: ثوانٍ لكل صفحة يقرؤها القارئ (null = واقف على الأولى).
- * يرجع زمن كل حدث لكل صفحة من فتح الفصل، بالثواني.
+ * `heat`: درجة ثابتة. `thermal`: ما يقوله أندرويد وهو يقرأ، [[ثانية، حالته]…]، بالمتحكم الحقيقي. يرجع زمن كل حدث لكل صفحة من فتح الفصل، بالثواني.
  */
-export async function simulate({ pages = 100, window = undefined, asking = undefined, chunk = undefined, copy = null, read = null, limit = null, bubbles = 5.5, blank = 0.31, art = 0.1, heat = 0, via = 'reader', leave = null, drops = 0, review = true, times = {}, clock = virtualClock() } = {}) {
-  const T = { ...S23, ...times };
+export async function simulate({ pages = 100, window = undefined, asking = undefined, chunk = undefined, copy = null, read = null, limit = null, bubbles = 5.5, blank = 0.31, art = 0.1, heat = 0, thermal = null, via = 'reader', leave = null, drops = 0, review = true, engineTimes = S23, times = {}, clock = virtualClock() } = {}) {
+  const T = { ...engineTimes, ...times };
   const [{ createPageLine }, { createTextBatcher }, translate] = await Promise.all(['translate-line.js', 'translate-batch.js', 'translate.js'].map((f) => import(new URL(`../../apps/web/lib/${f}`, import.meta.url))));
   const began = clock.now();
   const at = () => (clock.now() - began) / 1000;
@@ -72,11 +78,12 @@ export async function simulate({ pages = 100, window = undefined, asking = undef
   const device = { quick: 0, render: 0 };
   const spent = { quick: 0, render: 0 };
   const work = async (lane, ms) => { device[lane] += 1; const other = lane === 'quick' ? 'render' : 'quick'; const took = ms * (device[other] ? 1 + T.contention : 1); spent[lane] += took / 1000; await clock.wait(took); device[lane] -= 1; };
+  const real = thermal && (await import(new URL('../../apps/web/lib/runtime-capacity.js', import.meta.url))).createRuntimeCapacityController({ now: clock.now });
   const records = [];
   const engine = {
     get eyes() { return drops > 0; },
     quickEyes: async ({ path, ids }) => { await clock.wait(120); return { regions: book[Number(path.slice(1))].filter((r) => ids.includes(r.id)).map((r, k) => ({ ...r, source: '', needsEyes: true, crop: k + 1 })), sheet: { mediaType: 'image/jpeg', data: '', width: 1024, height: 600 } }; },
-    quickPage: async ({ path, pageHash }) => { stats.quick += 1; events.push(['quick', Number(path.slice(1)), at()]); const regions = book[Number(path.slice(1))]; await work('quick', regions.length ? T.quickText : T.quickBlank); await clock.wait(T.overhead); return { pageHash, width: 100, height: 1000, textless: !regions.length, regions, perf: { quickParallel: 2, thermal: 2, stages: {}, counts: {} } }; },
+    quickPage: async ({ path, pageHash }) => { stats.quick += 1; events.push(['quick', Number(path.slice(1)), at()]); const regions = book[Number(path.slice(1))]; await work('quick', regions.length ? T.quickText : T.quickBlank); await clock.wait(T.overhead); return { pageHash, width: 100, height: 1000, textless: !regions.length, regions, perf: { quickParallel: T.parallel, thermal: real?.telemetry().thermal ?? 2, stages: {}, counts: {} } }; },
     analyzePage: async ({ path }) => { events.push(['analyze', Number(path.slice(1)), at()]); await work('render', 900); return { width: 100, height: 1000, regions: book[Number(path.slice(1))], perf: {} }; },
     renderPage: async ({ path, regions }) => { stats.renders += 1; events.push(['render', Number(path.slice(1)), at()]); await work('render', book[Number(path.slice(1))].some((r) => !r.flat) ? T.renderArt : T.render); return { path: '/x.webp', translated: regions.length, failed: [], perf: { stages: {}, counts: {} } }; },
   };
@@ -106,14 +113,16 @@ export async function simulate({ pages = 100, window = undefined, asking = undef
   };
   const options = { ...(translate.TEXT_BATCHING ?? { waitMs: 40, maxInFlight: 6, adaptive: true, limits: { maxPages: 6, maxRegions: 48, maxSourceChars: 7000, maxSourceTokens: 2600 }, chunkWaitMs: 2500 }), ...(window ? { maxInFlight: window, startInFlight: window } : {}), ...(chunk != null ? { chunkWaitMs: chunk } : {}) };
   const batcher = createTextBatcher(async () => ({ status: 404 }), { ...options, expectMore: (page) => translate.expectedLunaPages(page), streamRequest });
-  const line = createPageLine({ engine, ask: (_s, page, o) => batcher.enqueueTextPage(page, o), reviewing: () => review, capacity: { heat: () => heat }, hashOf: async (src) => `h${src}`, record: (e) => records.push(e), ...(asking ? { asking } : {}) });
+  for (const [second, status] of thermal ?? []) void clock.wait(second * 1000).then(() => real.observeThermal(status));
+  const capacity = real ?? { heat: () => heat };
+  const line = createPageLine({ engine, ask: (_s, page, o) => batcher.enqueueTextPage(page, o), reviewing: () => review, capacity, hashOf: async (src) => `h${src}`, record: (e) => records.push(e), ...(asking ? { asking } : {}) });
   const name = `sim-${Math.random().toString(36).slice(2)}`;
   line.focus(name, 0, { [name]: 0 });
   const stops = [];
   book.forEach((regions, i) => line.add({ key: `${name}${i}`, chapterKey: name, index: i, sync: {}, via,
     meta: { chapterKey: name, pageIndex: i, pageCount: pages, sourceLang: 'en' },
     load: async () => { await clock.wait(T.image * (0.6 + 0.8 * roll(i, 4))); return `http://localhost/_capacitor_file_/${i}`.replace('/_capacitor_file_//', '/_capacitor_file_/'); },
-    on: { bubbles: (s) => { if (s.touched) seen[i].added ??= at(); if (Object.values(s.arabic).some((h) => h.arabic)) seen[i].first ??= at(); if (s.answered) seen[i].text ??= at(); if (s.ready) seen[i].ready ??= at(); }, final: (r) => { seen[i].final ??= at(); seen[i].text ??= at(); seen[i].ready ??= at(); seen[i].image = Boolean(r.image); seen[i].foreign = (r.regions ?? []).filter((x) => x.drop && x.arabic !== 'عربي').length; }, text: () => { seen[i].ready ??= at(); }, fail: (code) => { seen[i].fail = code; } } }));
+    on: { bubbles: (s) => { if (s.touched) seen[i].added ??= at(); if (Object.values(s.arabic).some((h) => h.arabic)) seen[i].first ??= at(); if (book[i].filter((r) => r.flat && !r.drop).every((r) => s.arabic[r.id]?.arabic)) seen[i].all ??= at(); if (s.answered) seen[i].text ??= at(); if (s.ready) seen[i].ready ??= at(); }, final: (r) => { seen[i].final ??= at(); seen[i].text ??= at(); seen[i].ready ??= at(); seen[i].image = Boolean(r.image); seen[i].foreign = (r.regions ?? []).filter((x) => x.drop && x.arabic !== 'عربي').length; }, text: () => { seen[i].ready ??= at(); }, fail: (code) => { seen[i].fail = code; } } }));
   let reading = 0;
   let left = false;
   // `leave`: يخرج من الفصل بعد هذه الصفحة
@@ -130,12 +139,13 @@ export async function simulate({ pages = 100, window = undefined, asking = undef
   const quick = records.filter((r) => r.from === 'quick');
   const mid = (xs) => { const s = xs.filter(Number.isFinite).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
   const round = (x) => (x == null ? null : Math.round(x * 100) / 100);
-  return { chapter: round(chapter), firstPage: round(seen.find((s) => s.first != null)?.first), firstBubble: round(mid(seen.map((s) => s.first))), luna: round(mid(quick.map((r) => r.stages.luna)) / 1000), queue: round(mid(quick.map((r) => r.native?.luna?.clientBatchWaitMs)) / 1000), finalsBeforeText: early, allFinal: round(Math.max(...seen.map((s) => s.final ?? 0))),
+  const readable = Math.max(...seen.map((s, i) => (book[i].some((r) => r.flat) ? s.all ?? s.final ?? Infinity : 0)));
+  return { chapter: round(chapter), readable: round(readable), firstPage: round(seen.find((s) => s.first != null)?.first), firstBubble: round(mid(seen.map((s) => s.first))), luna: round(mid(quick.map((r) => r.stages.luna)) / 1000), queue: round(mid(quick.map((r) => r.native?.luna?.clientBatchWaitMs)) / 1000), finalsBeforeText: early, allFinal: round(Math.max(...seen.map((s) => s.final ?? 0))),
     stalls: stops.map((s, i) => [i, round(s)]).filter(([, s]) => s > 0.06), stallTotal: round(stops.reduce((a, b) => a + b, 0)), stallMax: round(Math.max(0, ...stops)), copied, ...stats, device: { quick: Math.round(spent.quick), render: Math.round(spent.render) }, deviceAtText, ...(drops ? { dropped: book.flat().filter((r) => r.drop).length, stillForeign: seen.reduce((n, s) => n + (s.foreign ?? 0), 0), reviewCalls: reviews.length, addedWhileThere: seen.filter((s) => s.added != null && s.added <= (s.leftAt ?? Infinity)).length, reviewed: reviews.flat().reduce((n, p) => n + p.regions.length, 0) } : {}), reviews, seen, stops, records, events };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? undefined : Number(process.argv[i + 1]); };
-  const { records, reviews, seen: _seen, stops: _stops, events: _events, ...out } = await simulate({ pages: arg('pages'), window: arg('window'), asking: arg('asking'), chunk: arg('chunk'), copy: arg('copy') ?? null, read: arg('read') ?? null, limit: arg('limit') ?? null, heat: arg('heat') ?? 0, leave: arg('leave') ?? null, drops: arg('drops') ?? 0, review: !process.argv.includes('--no-review'), via: process.argv.includes('--job') ? 'job' : 'reader', times: Object.fromEntries(['image', 'quickText', 'renderArt', 'quickBlank', 'render', 'tail', 'region'].filter((k) => arg(k) !== undefined).map((k) => [k, arg(k)])) });
+  const { records, reviews, seen: _seen, stops: _stops, events: _events, ...out } = await simulate({ pages: arg('pages'), window: arg('window'), asking: arg('asking'), chunk: arg('chunk'), copy: arg('copy') ?? null, read: arg('read') ?? null, limit: arg('limit') ?? null, heat: arg('heat') ?? 0, leave: arg('leave') ?? null, drops: arg('drops') ?? 0, review: !process.argv.includes('--no-review'), engineTimes: process.argv.includes('--lanes') ? S23_LANES : S23, via: process.argv.includes('--job') ? 'job' : 'reader', times: Object.fromEntries(['image', 'quickText', 'renderArt', 'quickBlank', 'render', 'tail', 'region'].filter((k) => arg(k) !== undefined).map((k) => [k, arg(k)])) });
   console.log(JSON.stringify(out));
 }

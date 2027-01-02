@@ -389,6 +389,40 @@ it('the page being read pays for speed, pre-translation takes the half-price lan
   expect(gpt.calls.map((c) => c.service_tier ?? null)).toEqual(['fast', 'flex', null]);
 });
 
+/** كل رحلة إلى القاعدة تأخذ وقتًا؛ ما بدأ قبل أن تعود رحلة سابقة فهو معها لا بعدها. `deep()`: كم رحلة متتالية حتى الآن. */
+function distant(env: Env) {
+  let back = 0;
+  const trip = async <T>(go: () => Promise<T>) => { const mine = back + 1; await new Promise((r) => setTimeout(r, 4)); const out = await go(); back = Math.max(back, mine); return out; };
+  const real = env.DB;
+  const far = (statement: ReturnType<typeof real.prepare>) => { const own = { first: statement.first.bind(statement), all: statement.all.bind(statement), run: statement.run.bind(statement) }; return Object.assign(statement, { first: () => trip(own.first as () => Promise<unknown>), all: () => trip(own.all as () => Promise<unknown>), run: () => trip(own.run as () => Promise<unknown>) }); };
+  return { env: { ...env, DB: { ...real, prepare: (sql: string) => far(real.prepare(sql)), batch: (list: Parameters<typeof real.batch>[0]) => trip(() => real.batch(list)) } } as Env, deep: () => back };
+}
+
+describe('the first bubble waits for the model, not for the database', () => {
+  it('a new page is asked for after three trips to the database, not six', async () => {
+    const { env, db } = setup();
+    const gpt = luna(plain);
+    const far = distant(env);
+    let before = 0;
+    await run(far.env, [page(0), page(1)], ((url: string, init: RequestInit) => { before ||= far.deep(); return gpt.fetch(url, init); }) as typeof fetch, { urgent: true });
+    expect(before).toBe(3);
+    clean(db);
+  });
+
+  it('pages nobody is standing on cost half, and a busy half-price lane never holds them', async () => {
+    const { env, db } = setup();
+    const gpt = luna(plain, { status: (call) => (call === 1 ? new Response(JSON.stringify({ error: { code: 'resource_unavailable' } }), { status: 429 }) : null) });
+    const events = await run(env, [page(0)], gpt.fetch, { calm: true });
+    expect(gpt.calls.map((c) => c.service_tier)).toEqual(['flex', undefined]);
+    expect(pagesOf(events).map((e) => e.status)).toEqual([200]);
+    // رصيد منتهٍ لا يحله مسار آخر: لا نداء ثانٍ
+    const broke = luna(plain, { status: () => new Response(JSON.stringify({ error: { code: 'insufficient_quota' } }), { status: 429 }) });
+    await run(env, [page(1)], broke.fetch, { calm: true });
+    expect(broke.calls).toHaveLength(1);
+    clean(db);
+  });
+});
+
 describe('each work has its own character', () => {
   const eight = (n: number) => page(n, Array.from({ length: 4 }, (_, i) => `ELDER MIN SPEAKS ${n} ${i}.`));
   it('gets its own translator\'s book with its very first batch, once, and every later prompt is written in that hand', async () => {

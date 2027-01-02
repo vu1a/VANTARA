@@ -29,4 +29,11 @@ class EngineTunerTest {
         while (!t.settled) { val c = t.next(); val first = seen.merge(c, 1, Int::plus) == 1; t.record(c, if (first) 9_000_000_000 else if (c == 4) 100_000_000 else 300_000_000) }
         assertEquals(4, t.next())
     }
+
+    @Test fun `a detector that works beside others takes one thread and is not experimented on`() {
+        val model = File(tmp.root, "rtdetr.onnx")
+        val beside = EngineTuner.singleThread { EngineTuner.detector(model) }
+        assertTrue(beside.settled); assertEquals(1, beside.next())
+        assertNotEquals("the first one still learns its own threads", 1, EngineTuner.detector(model).next())
+    }
 }

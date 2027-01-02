@@ -66,6 +66,11 @@ const WAITS_MS = [700, 1000, 1500, 2000, 2500, 3000, 3500, 3500, 3500, 3800];
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : null);
 const size = (v: unknown) => Math.min(100_000, Math.max(0, Math.round(Number(v) || 0)));
 
+/** مسار نصف السعر مشغول الآن (لا رصيد منتهٍ: ذاك لا يحله مسار آخر). */
+const flexBusy = (body: Record<string, unknown>, answer: { status: number; error?: unknown }) =>
+  body['service_tier'] === 'flex' && [408, 429, 503, 504].includes(answer.status) && !JSON.stringify(answer.error ?? '').includes('insufficient_quota');
+const withoutTier = ({ service_tier: _tier, ...body }: Record<string, unknown>) => body;
+
 async function* textChunks(body: ReadableStream<Uint8Array>): AsyncIterable<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -76,8 +81,8 @@ async function* textChunks(body: ReadableStream<Uint8Array>): AsyncIterable<stri
   }
 }
 
-function providerCall(env: TranslationEnv, deps: StreamDeps, timeoutMs: number) {
-  return async (body: Record<string, unknown>) => {
+function providerCall(env: TranslationEnv, deps: StreamDeps, timeoutMs: number, patient = true) {
+  const send = async (body: Record<string, unknown>) => {
     const res = await (deps.fetch ?? fetch)(LUNA_RESPONSES_URL, {
       method: 'POST',
       headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, 'content-type': 'application/json' },
@@ -86,6 +91,10 @@ function providerCall(env: TranslationEnv, deps: StreamDeps, timeoutMs: number) 
     });
     if (!res.ok || !res.body) return { status: res.status === 200 ? 502 : res.status, error: await res.json().catch(() => null) };
     return { status: 200, chunks: textChunks(res.body) };
+  };
+  return async (body: Record<string, unknown>) => {
+    const answer = await send(body);
+    return patient || !flexBusy(body, answer) ? answer : send(withoutTier(body));
   };
 }
 
@@ -171,7 +180,7 @@ async function settleNames(env: TranslationEnv, seriesRef: string, chapterKey: s
 }
 
 /** `pages` فُحصت في `handleTranslateTextBatch`: بصمات مختلفة، عمل وفصل ولغة وسرعة واحدة. */
-export function handleTranslateTextStream(pages: Raw[], options: { background: boolean; urgent: boolean }, env: TranslationEnv, userId: string, now: number, deps: StreamDeps = {}): Response {
+export function handleTranslateTextStream(pages: Raw[], options: StreamOptions, env: TranslationEnv, userId: string, now: number, deps: StreamDeps = {}): Response {
   const stream = new TransformStream<Uint8Array, Uint8Array>();
   const writer = stream.writable.getWriter();
   const encoder = new TextEncoder();
@@ -194,7 +203,10 @@ export function handleTranslateTextStream(pages: Raw[], options: { background: b
   });
 }
 
-async function translateGroup(pages: Raw[], options: { background: boolean; urgent: boolean }, env: TranslationEnv, userId: string, now: number, deps: StreamDeps, send: (event: unknown) => void, later: (job: () => Promise<void>) => void): Promise<void> {
+/** `calm`: صفحات من الفصل المفتوح لا يقف عليها أحد الآن: نصف السعر، وتُعاد بالسعر العادي لحظة انشغال ذلك المسار. */
+export interface StreamOptions { background: boolean; urgent: boolean; calm?: boolean }
+
+async function translateGroup(pages: Raw[], options: StreamOptions, env: TranslationEnv, userId: string, now: number, deps: StreamDeps, send: (event: unknown) => void, later: (job: () => Promise<void>) => void): Promise<void> {
   const first = pages[0]!;
   const seriesRef = String(first['seriesRef']).slice(0, 200);
   const chapterKey = String(first['chapterKey']).slice(0, 250);
@@ -202,10 +214,10 @@ async function translateGroup(pages: Raw[], options: { background: boolean; urge
   const engines = enginesFor(env, fast);
   const engine = fast ? `${streamEngineOf(env)}:fast` : streamEngineOf(env);
   // متغير البيئة يغلب اختيار النواة، و`default` فيه يعيد العادية
-  const wanted = (options.background ? env.TRANSLATE_BACKGROUND_TIER : options.urgent ? env.TRANSLATE_SERVICE_TIER : null) ?? lunaTierOf(options) ?? '';
+  const wanted = (options.background ? env.TRANSLATE_BACKGROUND_TIER : options.urgent ? env.TRANSLATE_SERVICE_TIER : null) ?? lunaTierOf({ urgent: options.urgent, background: options.background || options.calm === true }) ?? '';
   const tier = TIERS.has(wanted) ? wanted : null;
 
-  const call = providerCall(env, deps, options.background ? BACKGROUND_TIMEOUT_MS : PROVIDER_TIMEOUT_MS);
+  const call = providerCall(env, deps, options.background ? BACKGROUND_TIMEOUT_MS : PROVIDER_TIMEOUT_MS, options.background);
   const open = new Map<string, Job>();
   let profile: Profile | null = null;
   const finish = (job: Job, status: number, body: Raw) => {
@@ -255,11 +267,29 @@ async function translateGroup(pages: Raw[], options: { background: boolean; urge
   let released = false;
   try {
     if (!open.size) return;
-    const [saved, known] = await Promise.all([
-      savedPages(env, [...open.keys()], engines),
-      env.DB.prepare(`SELECT ${PROFILE_COLUMNS} FROM translation_profiles WHERE series_ref = ?`).bind(seriesRef).first<Profile>(),
+    // رحلة واحدة إلى القاعدة: المحفوظ، وطابع العمل، وحجز ما لا محفوظ له. معاملة واحدة، فما حُجز لم يكن محفوظًا لحظة حجزه ولا تلزم قراءة ثانية
+    // بعده. كانت ست رحلات متتالية قبل أن يُسأل المزوّد، وكلها من انتظار أول فقاعة
+    const claimKey = claimKeyOf(engine);
+    const hashes = JSON.stringify([...open.keys()]);
+    const [rows, known, fresh] = await env.DB.batch<Raw>([
+      env.DB.prepare('SELECT page_hash, engine, regions_json, summary FROM translation_pages WHERE page_hash IN (SELECT value FROM json_each(?)) AND engine IN (SELECT value FROM json_each(?))').bind(hashes, JSON.stringify(engines)),
+      env.DB.prepare(`SELECT ${PROFILE_COLUMNS} FROM translation_profiles WHERE series_ref = ?`).bind(seriesRef),
+      ...(env.OPENAI_API_KEY ? [env.DB.prepare(
+        `INSERT INTO translation_inflight (page_hash, engine, started_at) SELECT h.value, ?1, ?2 FROM json_each(?3) h
+          WHERE NOT EXISTS (SELECT 1 FROM translation_pages p WHERE p.page_hash = h.value AND p.engine IN (SELECT e.value FROM json_each(?5) e))
+         ON CONFLICT (page_hash, engine) DO UPDATE SET started_at = excluded.started_at WHERE translation_inflight.started_at < ?4
+         RETURNING page_hash`,
+      ).bind(claimKey, now, hashes, now - 180_000, JSON.stringify(engines))] : []),
     ]);
-    profile = known;
+    held.push(...((fresh?.results ?? []) as Array<{ page_hash: string }>).map((r) => r.page_hash));
+    const releaseHeld = () => env.DB.prepare('DELETE FROM translation_inflight WHERE engine = ? AND page_hash IN (SELECT value FROM json_each(?))').bind(claimKey, JSON.stringify(held));
+    if (held.length) release = releaseHeld();
+    const saved = new Map<string, SavedPage>();
+    for (const row of (rows?.results ?? []) as unknown as Array<SavedPage & { page_hash: string }>) {
+      const best = saved.get(row.page_hash);
+      if (!best || engines.indexOf(row.engine) < engines.indexOf(best.engine)) saved.set(row.page_hash, row);
+    }
+    profile = (known?.results[0] ?? null) as unknown as Profile | null;
     for (const job of [...open.values()]) useSaved(job, saved.get(job.hash));
     if (!open.size) return;
     if (!env.OPENAI_API_KEY) {
@@ -269,25 +299,27 @@ async function translateGroup(pages: Raw[], options: { background: boolean; urge
       return;
     }
 
-    // حجز الصفحات كلها بجملة واحدة. حجز أقدم من ثلاث دقائق يتيم (كما في claimPage)
-    const claimKey = claimKeyOf(engine);
-    const claimed = await env.DB.prepare(
-      `INSERT INTO translation_inflight (page_hash, engine, started_at) SELECT value, ?1, ?2 FROM json_each(?3) WHERE true
-       ON CONFLICT (page_hash, engine) DO UPDATE SET started_at = excluded.started_at WHERE translation_inflight.started_at < ?4
-       RETURNING page_hash`,
-    ).bind(claimKey, now, JSON.stringify([...open.keys()]), now - 180_000).all<{ page_hash: string }>();
-    held.push(...claimed.results.map((r) => r.page_hash));
-    release = env.DB.prepare('DELETE FROM translation_inflight WHERE engine = ? AND page_hash IN (SELECT value FROM json_each(?))').bind(claimKey, JSON.stringify(held));
+    // محفوظة ناقصة: حجزها وحدها. حجز أقدم من ثلاث دقائق يتيم (كما في claimPage)
+    const holed = [...open.values()].filter((job) => saved.has(job.hash) && !held.includes(job.hash));
+    const again = new Map<string, SavedPage>();
+    if (holed.length) {
+      const claimed = await env.DB.prepare(
+        `INSERT INTO translation_inflight (page_hash, engine, started_at) SELECT value, ?1, ?2 FROM json_each(?3) WHERE true
+         ON CONFLICT (page_hash, engine) DO UPDATE SET started_at = excluded.started_at WHERE translation_inflight.started_at < ?4
+         RETURNING page_hash`,
+      ).bind(claimKey, now, JSON.stringify(holed.map((job) => job.hash)), now - 180_000).all<{ page_hash: string }>();
+      held.push(...claimed.results.map((r) => r.page_hash));
+      if (held.length) release = releaseHeld();
+      // من سبقنا قد يكون حفظ وأطلق حجزه بين قراءتنا وحجزنا
+      if (claimed.results.length) for (const [hash, row] of await savedPages(env, claimed.results.map((r) => r.page_hash), engines)) again.set(hash, row);
+    }
     const mine = [...open.values()].filter((job) => held.includes(job.hash));
     const theirs = [...open.values()].filter((job) => !held.includes(job.hash));
 
     await Promise.all([
       waitForOthers(theirs),
       (async () => {
-        if (!mine.length) return;
-        // من سبقنا قد يكون حفظ وأطلق حجزه بين قراءتنا وحجزنا
-        const again = await savedPages(env, mine.map((job) => job.hash), engines);
-        await translate(mine.filter((job) => !useSaved(job, again.get(job.hash))));
+        if (mine.length) await translate(mine.filter((job) => !useSaved(job, again.get(job.hash))));
       })(),
     ]);
   } finally {
@@ -362,7 +394,12 @@ async function translateGroup(pages: Raw[], options: { background: boolean; urge
     const repairs = jobs.filter(repairing);
     let asked = jobs;
     let fresh = jobs.length - repairs.length;
-    let ticket = await admit(env, userId, now, chapterKey, fresh, RESERVE_USD * asked.length);
+    // ذاكرة العمل تُقرأ والحصة تُحجز، لا بعدها. ما رُفض لم يُدفع له، وذاكرته قراءة واحدة
+    const from = Math.min(...jobs.map((job) => job.index));
+    let [ticket, memory] = await Promise.all([
+      admit(env, userId, now, chapterKey, fresh, RESERVE_USD * asked.length),
+      groupMemory(env, engines, seriesRef, chapterKey, from, profile),
+    ]);
     if (ticket instanceof Response && fresh && repairs.length) {
       // الحصة لا تمنع إكمال صفحة محفوظة ناقصة: سقف الشهر وحده يمنعه
       keepSaved(jobs.filter((job) => !repairing(job)), ticket.status, (await ticket.json()) as Raw);
@@ -375,7 +412,7 @@ async function translateGroup(pages: Raw[], options: { background: boolean; urge
     let usd = 0;
     try {
       const ordered = [...asked].sort((a, b) => a.index - b.index);
-      const memory = await groupMemory(env, engines, seriesRef, chapterKey, ordered[0]!.index, profile);
+      if (ordered[0]!.index !== from) memory = await groupMemory(env, engines, seriesRef, chapterKey, ordered[0]!.index, profile);
       const byHash = new Map(ordered.map((job) => [job.hash, job]));
       // عمل جديد: دفتره يُكتب من أصل هذه الصفحات وترجمتها جارية، فلا تنتظره فقاعة
       const book = memory.book ? null : writeBook(ordered.flatMap((job) => job.regions.filter((r) => /\p{L}{2}/u.test(r.source)).map((r) => ({ source: r.source }))), memory).catch(() => {});

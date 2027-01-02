@@ -46,4 +46,42 @@ class InferenceLaneTest {
   }}}
   try {jobs.forEach {it.get(5,TimeUnit.SECONDS)};assertEquals(1,worst.get())} finally {pool.shutdownNow()}
  }
+ private class Clock {@Volatile var at=0L}
+ /** يبدأ العمل ويمسكه حتى يُفلت؛ [inside] كم بدأ فعلًا. */
+ private class Held(val lanes:InferenceLanes) {
+  val inside=java.util.concurrent.atomic.AtomicInteger();val release=CountDownLatch(1);val threads=ArrayList<Thread>()
+  fun start(work:InferenceWork) {threads.add(thread {lanes.run(work) {inside.incrementAndGet();release.await(10,TimeUnit.SECONDS)}})}
+  fun settled(n:Int):Int {val end=System.nanoTime()+1_000_000_000;while(inside.get()<n && System.nanoTime()<end) Thread.sleep(5);Thread.sleep(60);return inside.get()}
+  fun end() {release.countDown();threads.forEach {it.join(5000)}}
+ }
+ @Test fun `three pages are detected at once on a big phone, one on a small one, and heavy work waits for all of them`() {
+  assertEquals(listOf(3,2,1),listOf(8,6,4).map {Ort.detectorsFor(it)})
+  val h=Held(InferenceLanes(3,Motion()))
+  repeat(5) {h.start(InferenceWork.DETECT)}
+  assertEquals(3,h.settled(3))
+  val heavy=CountDownLatch(1);val t=thread {h.lanes.run(InferenceWork.HEAVY) {heavy.countDown()}}
+  assertFalse(heavy.await(100,TimeUnit.MILLISECONDS));h.end()
+  assertTrue(heavy.await(2,TimeUnit.SECONDS));t.join()
+ }
+ @Test fun `while the finger scrolls one page is detected and nothing heavy begins, and when it stops everything continues`() {
+  val clock=Clock();val motion=Motion {clock.at};val h=Held(InferenceLanes(3,motion) {clock.at})
+  motion.set(true)
+  h.start(InferenceWork.HEAVY);assertEquals("erasing began under the finger",0,h.settled(0))
+  repeat(3) {h.start(InferenceWork.DETECT)}
+  assertEquals("the waiting heavy call must not hold the text back",1,h.settled(1))
+  h.release.countDown();motion.set(false);h.end()
+  assertEquals(4,h.inside.get())
+ }
+ @Test fun `a scroll whose end was never told does not stop the translation`() {
+  val clock=Clock();val motion=Motion {clock.at};val h=Held(InferenceLanes(3,motion) {clock.at})
+  motion.set(true);h.start(InferenceWork.HEAVY);assertEquals(0,h.settled(0))
+  clock.at=Motion.HOLD_MS+1
+  assertEquals(1,h.settled(1));h.end()
+ }
+ @Test fun `text over art is not held forever by a reader who never stops scrolling`() {
+  val clock=Clock();val motion=Motion {clock.at};val h=Held(InferenceLanes(3,motion) {clock.at})
+  motion.set(true);h.start(InferenceWork.HEAVY);assertEquals(0,h.settled(0))
+  clock.at=InferenceLanes.HEAVY_PATIENCE_MS+1;motion.set(true)
+  assertEquals(1,h.settled(1));h.end()
+ }
 }

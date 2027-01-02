@@ -47,6 +47,23 @@ describe('translation with the key on this device', () => {
     expect(d.kv.get(deviceSpendKey).usd).toBeGreaterThan(0);
   });
 
+  it('the page in front of you pays for speed, the next ones the plain price, and pages nobody is standing on half of it', async () => {
+    const d = device((s) => `ترجمة ${s}`);
+    await d.batcher.enqueueTextPage(page(1, ['HELLO']), { interactive: true });
+    await d.batcher.enqueueTextPage(page(2, ['THERE']), { soon: true });
+    await d.batcher.enqueueTextPage(page(3, ['FRIEND']));
+    expect(d.bodies.map((b) => b.service_tier ?? null)).toEqual(['fast', null, 'flex'].flatMap((t) => [t, t].slice(0, d.bodies.length / 3)));
+  });
+
+  it('a busy half-price lane costs a moment, not the page', async () => {
+    const d = device((s) => `ترجمة ${s}`, { reply: (call) => (call === 1 ? { status: 429, error: '{"error":{"code":"resource_unavailable"}}' } : null) });
+    const out = await d.batcher.enqueueTextPage(page(3, ['FRIEND']));
+    expect([out.status, d.bodies[0].service_tier, d.bodies[1].service_tier]).toEqual([200, 'flex', undefined]);
+    const broke = device((s) => s, { reply: () => ({ status: 429, error: '{"error":{"code":"insufficient_quota"}}' }) });
+    expect((await broke.batcher.enqueueTextPage(page(3, ['FRIEND']))).body.error).toBe('key_no_credit');
+    expect(broke.bodies).toHaveLength(1);
+  });
+
   it('a page asked again with one more bubble pays for that bubble alone', async () => {
     const d = device((s) => `ترجمة ${s}`);
     await d.batcher.enqueueTextPage(page(1, ['ONE A'], { speed: 'fast' }), { interactive: true });

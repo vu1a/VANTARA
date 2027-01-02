@@ -64,7 +64,7 @@ export const pageIdentity = (meta) => ({ ...(meta?.pageCount != null ? { pageCou
 export const wireMeta = ({ pageCount, edition, pack, ...meta } = {}) => meta;
 
 export async function readPageCache(hash, meta) {
-  const direct = (await readKv(CACHE_PREFIX + hash))?.value ?? (await fromOldCache(hash));
+  const direct = hash ? (await readKv(CACHE_PREFIX + hash))?.value ?? (await fromOldCache(hash)) : null;
   if (direct && typeof direct.translated === 'number') return { value: direct, cacheKey: pageCacheKey(meta), kind: 'hash' };
   const cacheKey = pageCacheKey(meta);
   if (!cacheKey) return { value: null, cacheKey: null, kind: null };
@@ -166,6 +166,9 @@ export async function pageHashOf(src) {
   return sha256Hex(bytes);
 }
 
+/** عنوان أول شريط طويل عند Luna: يُسأل عنه وبقيته ما زالت تُقرأ، فلا يحجز أحدهما الآخر بالبصمة نفسها. ثابت، فالمحفوظ يُعرف. */
+export const partHash = (hash) => sha256Hex(new TextEncoder().encode(`${hash}#top`));
+
 /**
  * مسار ملف الصفحة على الجهاز من رابط `convertFileSrc` (`http://localhost/_capacitor_file_/data/…`)، أو null لرابط عادي.
  */
@@ -262,7 +265,7 @@ export function logPage(deps, meta, hash, clock, extra, written = null) {
  * dropped/abandoned page can never stall a batch beyond its bounded chunk wait.
  */
 export const LUNA_EXPECT_TTL_MS = 90_000;
-export const LUNA_CHUNK_WAIT_MS = 2500;
+export const LUNA_CHUNK_WAIT_MS = 1500;
 const lunaExpected = new Map();
 const lunaMode = meta => meta?.speed === 'fast' ? 'fast' : 'quality';
 export function expectLuna(hash, meta, now = Date.now()) {
@@ -334,7 +337,7 @@ export async function pageThumbnail(hash) {
 }
 
 /** حدود الطابور إلى Luna. المقيس والسبب في docs/translation-v3-throughput.md، ويعيده tools/ui-qa/translate-sim.mjs. */
-export const TEXT_BATCHING = Object.freeze({ waitMs: 40, maxInFlight: 6, adaptive: true, limits: { maxPages: 6, maxRegions: 48, maxSourceChars: 7000, maxSourceTokens: 2600 }, chunkWaitMs: LUNA_CHUNK_WAIT_MS });
+export const TEXT_BATCHING = Object.freeze({ waitMs: 40, maxInFlight: 12, adaptive: true, limits: { maxPages: 6, maxRegions: 48, maxSourceChars: 7000, maxSourceTokens: 2600 }, chunkWaitMs: LUNA_CHUNK_WAIT_MS });
 const textBatchers = new WeakMap();
 function textBatcher(sync) {
   if (!textBatchers.has(sync)) {
@@ -358,6 +361,9 @@ function textBatcher(sync) {
   }
   return textBatchers.get(sync);
 }
+
+/** الفصل يُفتح الآن: أين المفتاح يُعرف قبل أول سؤال لا معه. */
+export const expectAsking = () => void deviceKey();
 
 /** صفحة إلى Luna من خط الصفحة السريعة: الدفعات والبث والحدود عند `textBatcher` وحده. */
 export const askLuna = (sync, page, options = {}) => textBatcher(sync).enqueueTextPage(page, options);

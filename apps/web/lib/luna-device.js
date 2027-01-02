@@ -56,7 +56,16 @@ export function createDeviceStream({ deviceTranslate, storage, promptVersion = 4
   /** ذاكرة العمل تُقرأ وتُكتب بالدور: دفعتان متوازيتان لا تمحو إحداهما اسمًا ثبّتته الأخرى. */
   const inTurn = (job) => { const run = chain.then(job, job); chain = run.catch(() => {}); return run; };
 
-  async function call(body) {
+  /** مسار نصف السعر مشغول الآن: يُعاد السؤال بالعادي فورًا. رصيد منتهٍ لا يحله مسار آخر. المقدّمة وحدها تصبر عليه. */
+  const callOf = (patient) => async (body) => {
+    const answer = await once(body);
+    if (patient || body.service_tier !== 'flex' || ![408, 429, 503, 504].includes(answer.status) || JSON.stringify(answer.error ?? '').includes('insufficient_quota')) return answer;
+    const { service_tier: _tier, ...plain } = body;
+    return once(plain);
+  };
+  const call = callOf(false);
+
+  async function once(body) {
     const queue = chunkQueue();
     const line = new AbortController();
     const timer = setTimeout(() => line.abort(), CALL_TIMEOUT_MS);
@@ -138,7 +147,7 @@ export function createDeviceStream({ deviceTranslate, storage, promptVersion = 4
     }
     if (!asked.length) return;
     asked.sort((a, b) => a.page.pageIndex - b.page.pageIndex);
-    const tier = lunaTierOf({ urgent: body.urgent === true, background: body.background === true });
+    const tier = lunaTierOf({ urgent: body.urgent === true, background: body.background === true || body.calm === true });
     const lead = asked[0].page;
     const sources = asked.flatMap(({ regions }) => regions.filter((r) => /\p{L}{2}/u.test(r.source ?? '')).map((r) => ({ source: r.source })));
     const book = memory.book ? null : writeBook(first, sources, memory, body.background === true ? tier : null).catch(() => {});
@@ -150,7 +159,7 @@ export function createDeviceStream({ deviceTranslate, storage, promptVersion = 4
         ...(page.beside?.length ? { beside: page.beside.slice(0, 40).map((r) => String(r?.source ?? '').trim().slice(0, 300)).filter(Boolean) } : {}),
       })),
       context: { seriesTitle: first.seriesTitle ?? null, chapterNumber: first.chapterNumber ?? null, sourceLang: first.sourceLang ?? 'auto', before: lead.before ?? [] },
-      memory, effort: 'none', review: !fast, polish: body.urgent !== true, ready: book, tier, call, ...(sleep ? { sleep } : {}), ...(clock ? { clock } : {}),
+      memory, effort: 'none', review: !fast, polish: body.urgent !== true, ready: book, tier, call: callOf(body.background === true), ...(sleep ? { sleep } : {}), ...(clock ? { clock } : {}),
       onRegion: (pageHash, region) => send({ t: 'region', pageHash, ...region }),
     });
 

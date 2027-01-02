@@ -809,3 +809,123 @@ describe('a long press on something left foreign', () => {
     expect([pressed.final, pressed.fail]).toEqual([null, null]);
   });
 });
+
+// شريط ويبتون من عشر شرائح: أول كلامه يصل قبل أن تُقرأ بقيته، ولا يُدفع لفقاعة مرتين، ولا يُحفظ نصفه على أنه كله
+describe('a long strip speaks before it is read to its end', () => {
+  let end;
+  const strip = (over = {}) => {
+    const wait = new Promise((r) => { end = r; });
+    return newLine({ engine: {
+      quickPage: async (args) => {
+        calls.quick.push(args.part ? 'part' : 'whole');
+        const answer = (regions, more) => ({ pageHash: args.pageHash, width: 100, height: 2000, textless: false, regions, perf: { quickParallel: 4 }, doubt: true, ...(more ? { more: true } : {}) });
+        if (args.part) return answer([region('a')], true);
+        await wait;
+        return answer([region('a'), region('b', { box: [10, 900, 90, 940] }), ...(over.regions ?? [])]);
+      },
+      renderPage: async ({ path, regions }) => { calls.render.push(path); return { path: `/final${path}`, translated: regions.length, failed: [], perf: { stages: {}, counts: {} } }; },
+      analyzePage: async () => { calls.analyze.push('x'); throw new Error('no'); },
+    }, ...over });
+  };
+  const saved = () => [...kv].filter(([k]) => k.startsWith('tl-quick-v1:')).map(([, v]) => v.value);
+
+  it('its first bubble is Arabic while the phone still reads the rest, and each bubble is asked for once', async () => {
+    const line = strip();
+    line.focus('c1', 0);
+    const seen = page(line, 0);
+    expect(await until(() => shown(seen.bubbles.at(-1)) === 1)).toBe(true);
+    await tick(20);
+    expect([seen.bubbles.at(-1).ready && seen.final, saved()]).toEqual([null, []]); // ناقصة: لا تُحفظ ولا تُرسم
+    expect(calls.render).toEqual([]);
+    end();
+    expect(await until(() => seen.final?.image)).toContain('/final/');
+    expect(calls.ask.flatMap((p) => p.regions.map((r) => r.id))).toEqual(['a', 'b']);
+    // لكلٍّ عنوانه عند الخادم: لا يحجز أحدهما الآخر، والثاني يعرف ما قيل قبله
+    expect(calls.ask[0].pageHash).not.toBe(calls.ask[1].pageHash);
+    expect(calls.ask[0].pageHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(calls.ask.map((p) => p.before)).toEqual([undefined, ['TEXT a']]);
+    expect(saved()[0].reply.regions.map((r) => r.id).sort()).toEqual(['a', 'b']);
+    expect(saved()[0].partial).toBe(undefined);
+  });
+
+  it('the answer for its first part that fails is asked again with the rest, and the page is finished', async () => {
+    const good = luna;
+    luna = (p, o) => (calls.ask.length === 1 ? Promise.resolve({ status: 503, body: { error: 'busy' } }) : good(p, o));
+    const line = strip();
+    line.focus('c1', 0);
+    const seen = page(line, 0);
+    expect(await until(() => calls.ask.length === 1)).toBe(true);
+    await tick(10);
+    end();
+    expect(await until(() => seen.final?.image)).toContain('/final/');
+    expect(calls.ask[1].regions.map((r) => r.id)).toEqual(['a', 'b']);
+  });
+
+  it('a first part answered after the rest is saved with it, never half a page alone', async () => {
+    let slow;
+    const good = luna;
+    luna = async (p, o) => { if (p.regions.some((r) => r.id === 'a')) await new Promise((r) => { slow = r; }); return good(p, o); };
+    const line = strip();
+    line.focus('c1', 0);
+    const seen = page(line, 0);
+    expect(await until(() => Boolean(slow))).toBe(true);
+    end();
+    expect(await until(() => shown(seen.bubbles.at(-1)) === 1)).toBe(true);
+    await tick(20);
+    expect([saved(), calls.render.length, seen.text]).toEqual([[], 0, null]);
+    slow();
+    expect(await until(() => seen.final?.image)).toContain('/final/');
+    expect(saved()[0].reply.regions.map((r) => r.id).sort()).toEqual(['a', 'b']);
+  });
+
+  it('leaving in the middle keeps no half page: coming back reads it again', async () => {
+    const line = strip();
+    line.focus('c1', 0);
+    const seen = page(line, 0);
+    expect(await until(() => shown(seen.bubbles.at(-1)) === 1)).toBe(true);
+    line.drop(() => true);
+    end();
+    await tick(30);
+    expect(saved()).toEqual([]);
+    const back = page(line, 0);
+    expect(await until(() => back.final?.image)).toContain('/final/');
+    expect(back.final.regions.filter((r) => r.arabic).map((r) => r.id).sort()).toEqual(['a', 'b']);
+  });
+});
+
+describe('while the finger scrolls', () => {
+  it('nothing is erased or drawn for beauty, text goes on, and it all continues when the page stands still', async () => {
+    const line = newLine();
+    line.focus('c1', 0);
+    line.motion(true);
+    const seen = [0, 1, 2].map((i) => page(line, i));
+    expect(await until(() => seen.every((s) => s.bubbles.at(-1)?.answered))).toBe(true);
+    await tick(80); // أطول من مهلة الوقوف
+    expect(calls.render).toEqual([]);
+    line.motion(false);
+    expect(await until(() => seen.every((s) => s.final?.image))).toBeTruthy();
+  });
+
+  it('the page in front of you whose words lie on art is still drawn: without its picture it cannot be read', async () => {
+    device.regions = () => [region('a'), region('art', { flat: false })];
+    const line = newLine();
+    line.focus('c1', 0);
+    line.motion(true);
+    const seen = page(line, 0);
+    expect(await until(() => seen.final?.image)).toContain('/final/');
+  });
+});
+
+it('the next chapter is not translated, nor paid for, until you come near its first page', async () => {
+  device.quick = () => tick(1);
+  const line = newLine();
+  line.focus('c1', 0, { c1: 0, c2: 1 });
+  const mine = Array.from({ length: 30 }, (_, i) => page(line, i, { meta: { pageCount: 30 } }));
+  Array.from({ length: 5 }, (_, i) => page(line, i, { chapter: 'c2' }));
+  expect(await until(() => mine.every((s) => s.bubbles.at(-1)?.answered), 5000)).toBe(true);
+  await tick(120);
+  const next = () => calls.ask.filter((p) => p.chapterKey === 'c2').length;
+  expect(next()).toBe(0);
+  line.focus('c1', 21, { c1: 0, c2: 1 });
+  expect(await until(() => next() === 5, 4000)).toBe(true);
+});

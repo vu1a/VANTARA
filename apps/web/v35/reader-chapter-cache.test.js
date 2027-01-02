@@ -47,3 +47,18 @@ describe('reader chapter identity across manga', () => {
     expect(engine.pageImage).toHaveBeenCalledTimes(2);
   });
 });
+
+it('the work page prepares the pages you will continue from, not the beginning of the chapter', async () => {
+  vi.resetModules();
+  const { warmChapter } = await import('./reader.js');
+  const { chapterKeyOf } = await import('./reading.js');
+  const row = { sourceId: 'src', number: 12, lang: 'ar', chapter: { url: '/c12', name: 'الفصل 12' } };
+  const saved = { [chapterKeyOf('w', row)]: { sourceId: 'src', pages: 30, page: 17, ratio: 0.6, at: Date.now() } };
+  vi.stubGlobal('localStorage', { getItem: (k) => (k === 'vantara.reader.positions.u' ? JSON.stringify(saved) : null), setItem() {}, removeItem() {} });
+  const asked = [];
+  const engine = { pages: async () => Array.from({ length: 30 }, (_, i) => ({ url: `p${i}` })), pageImage: async (_s, page) => { asked.push(page.url); return { src: page.url }; } };
+  warmChapter(engine, row, 3, { sync: { user: { userId: 'u' }, rows: () => [] }, ref: 'w' });
+  await vi.waitFor(() => expect(asked).toHaveLength(3));
+  expect(asked).toEqual(['p17', 'p18', 'p19']);
+  vi.unstubAllGlobals();
+});

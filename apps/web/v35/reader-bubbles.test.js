@@ -3,7 +3,7 @@ import { parseHTML } from 'linkedom';
 
 // الغطاء نفسه في reader-cover.test.js وعلى صفحة حقيقية في translate-view.mjs: هنا يصل فورًا، ومنطقة بلا أسطر داخلها غير معروف
 vi.mock('./reader-cover.js', async (original) => ({ ...await original(), coverPath: ({ lines }) => ({ then: (fn) => fn(lines ? 'M0 0H9V9H0Z' : null) }) }));
-const { hiddenIn, layerOf, paintLayer } = await import('./reader-bubbles.js');
+const { hiddenIn, layerOf, paintLayer, unfinished } = await import('./reader-bubbles.js');
 const { PACKS } = await import('../lib/lettering-packs.js');
 /** عرض ثابت لكل حرف: الشكل الحقيقي في tools/ui-qa/translate-view.mjs، والتنضيد نفسه عند صاحبه (lettering.js). */
 const measure = (word) => word.length * 50;
@@ -39,6 +39,16 @@ describe('the layer over the page', () => {
     expect(layerOf(frame).querySelectorAll('.rd-tl-covers > *')).toHaveLength(1);
     expect(texts().map(said)).toEqual(['أهلًا بك']);
     expect(layerOf(frame).getAttribute('viewBox')).toBe('0 0 800 1200');
+  });
+
+  it('a crowded page takes its share of a frame and continues in the next one, and nothing is drawn twice', () => {
+    const many = Array.from({ length: 9 }, (_, i) => region(`r${i}`, { box: [100, 100 + i * 100, 300, 160 + i * 100], lines: [[100, 100 + i * 100, 300, 160 + i * 100]], area: [80, 80 + i * 100, 320, 180 + i * 100] }));
+    const crowded = state(Object.fromEntries(many.map((r) => [r.id, say('أهلًا')])), { regions: many });
+    const late = -1; // نصيبه من الإطار انتهى قبل أن يبدأ: فقاعة واحدة لا أكثر ولا أقل
+    expect([paintLayer(frame, img, crowded, () => {}, late), unfinished(frame)]).toEqual([1, true]);
+    for (let i = 2; i <= 9; i++) expect(paintLayer(frame, img, crowded, () => {}, late)).toBe(i);
+    paintLayer(frame, img, crowded, () => {}, late);
+    expect([texts().length, unfinished(frame)]).toEqual([9, false]);
   });
 
   it('a bubble whose inside is not known keeps its English, and the page says it still waits for its final image', () => {

@@ -70,5 +70,16 @@ it.each([true, false])('a scroll the reader makes itself neither hides the tools
 it('the translation wait screen never traps the reader: the back bar stays above it', () => {
   const css = readFileSync(new URL('./reader.css', import.meta.url), 'utf8');
   expect(css).toContain('.v35 .rd-tl-gate { z-index: 4; }');
-  expect(css).toContain('.v35:has(> .rd-tl-gate) > .rd-top { transform: none; opacity: 1; pointer-events: auto; }');
+  // صنف يضعه من يفتح الشاشة ويرفعه من يغلقها، لا :has(): كانت كل فقاعة تُرسم تعيد حساب الشريط كله
+  expect(css).toContain('.v35.rd--gated > .rd-top { transform: none; opacity: 1; pointer-events: auto; }');
+  expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toContain(':has(');
+  const js = readFileSync(new URL('./reader-translate.js', import.meta.url), 'utf8');
+  const [open, close] = ['async function offerModels(', 'function closeModels('].map((name) => js.slice(js.indexOf(name), js.indexOf('\n  }\n', js.indexOf(name))));
+  expect(open).toContain("root.classList.add('rd--gated')");
+  expect(close).toContain("root.classList.remove('rd--gated')");
+});
+
+it('the hidden progress bar does not move while you read: no layout on every frame for something nobody sees', () => {
+  const css = readFileSync(new URL('./reader.css', import.meta.url), 'utf8');
+  expect(css).toContain('.v35.rd:not(.rd--chrome) .rd-scrub > i { transition: none; }');
 });

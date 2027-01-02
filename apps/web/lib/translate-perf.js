@@ -32,6 +32,10 @@ const FLUSH_MS = 3_000;
 let waiting = [];
 let flushTimer = null;
 let target = null; // التخزين الذي سُجّلت له
+/** وأنت تلف لا يُكتب: السجل كله (مئات الكيلوبايت) يُقرأ ويُحوَّل نصًا ويُكتب في خطوة واحدة على خيط الواجهة. */
+let held = false;
+export function holdPerf(moving) { held = moving; if (!held && waiting.length) arm(); }
+function arm() { flushTimer ??= setTimeout(() => { flushTimer = null; if (!held) flushPerf(); }, FLUSH_MS); flushTimer?.unref?.(); }
 function flushPerf() {
   clearTimeout(flushTimer);
   flushTimer = null;
@@ -46,8 +50,7 @@ export function recordPerf(entry, storage) {
   if (storage) return writePerf([entry], storage);
   if (target !== safe()) { flushPerf(); target = safe(); }
   waiting.push(entry);
-  flushTimer ??= setTimeout(flushPerf, FLUSH_MS);
-  flushTimer?.unref?.();
+  arm();
 }
 
 function writePerf(add, storage) {
@@ -281,8 +284,24 @@ function pageRoad(entries) {
 const HEAT = ['بارد', 'خفيف', 'دافئ', 'ساخن', 'ساخن جدًا', 'حرج', 'إيقاف'];
 const listed = (counts) => Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, v]) => `${k}×${v}`).join(' · ');
 
-/** تقرير نصي يُنسخ ويُرسل كما هو. `about`: `{ version, key }` النسخة وأين المفتاح، و`now` لحظة النسخ. */
-export function formatReport(entries, cleaning = null, { version = null, key = null, now = Date.now() } = {}) {
+/**
+ * إطارات اللف كما عرضها الجوال (`frameReport` من translation-native.js)، وما يقيّدها: شاشة ثبّتها توفير الطاقة على 60 ليست ترجمة بطيئة. رقمان
+ * جنبًا إلى جنب، مع الترجمة ومن دونها، فيُعرف أيهما السبب.
+ */
+export function frameLines(f) {
+  if (!f) return [];
+  const lines = [`الشاشة: ${f.refreshHz}Hz الآن من ${f.maxHz} · توفير الطاقة ${f.powerSave ? 'مفعّل، فهو يخفض الشاشة والمعالج' : 'مطفأ'}${f.savedStrokes && !f.powerSave ? ` (كان مفعّلًا في ${f.savedStrokes} من ${f.strokes} لفة)` : ''}${Number.isFinite(f.thermal) ? ` · الحرارة ${HEAT[f.thermal] ?? f.thermal}` : ''}${Number.isFinite(f.headroom) ? ` (${Math.round(f.headroom * 100)}% من حد الخنق)` : ''}`];
+  const rates = Object.entries(f.rates ?? {});
+  if (rates.length > 1) lines.push(`الشاشة وأنت تلف: ${rates.sort((a, b) => b[1] - a[1]).map(([hz, n]) => `${hz}Hz في ${n} لفة`).join(' · ')}`);
+  for (const [name, s] of [['تلف والترجمة تعمل', f.translating], ['تلف بلا ترجمة تعمل', f.quiet]]) {
+    if (!(s?.movingMs >= 1000)) { lines.push(`${name}: لم يُقس بعد`); continue; }
+    lines.push(`${name}: ${s.fps} إطار/ث · تأخر ${Math.round((s.late / Math.max(1, s.frames)) * 1000) / 10}% · أطول فجوة ${s.worstMs}مث · من ${sec(s.movingMs)} لف`);
+  }
+  return lines;
+}
+
+/** تقرير نصي يُنسخ ويُرسل كما هو. `about`: `{ version, key }` النسخة وأين المفتاح، و`now` لحظة النسخ، و`frames` إطارات اللف الآن. */
+export function formatReport(entries, cleaning = null, { version = null, key = null, now = Date.now(), frames = null } = {}) {
   const s = summarize(entries);
   const scoped = latestRunEntries(entries);
   const initialFresh = uniqueFreshPages(scoped.filter((e) => !e.error && (e.from === 'model' || e.from === 'friends')));
@@ -301,6 +320,15 @@ export function formatReport(entries, cleaning = null, { version = null, key = n
     const steps = [['قبل أن تُطلب', front.firstAt - front.firstBubbleMs - opened.at], ['تنزيل', front.stages?.image], ['دور الجهاز', front.stages?.turn], [load > 1 ? `كشف وقراءة (منها ${sec(load)} تحميل المحرك)` : 'كشف وقراءة', front.stages?.quick], ['طابورنا إلى Luna', luna?.clientBatchWaitMs], ['OpenAI حتى أول فقاعة', luna?.firstRegionMs]];
     lines.push(`  منها: ${steps.filter(([, ms]) => Number.isFinite(ms)).map(([name, ms]) => `${name} ${sec(Math.max(0, ms))}`).join(' · ')}`);
   }
+  // الفصل كله كما يراه القارئ: آخر صفحة صار كلامها عربيًا، من لحظة فتحه
+  const readable = opened && read.filter((e) => e.chapterKey === opened.chapterKey && Number.isFinite(e.readableAt));
+  if (readable?.length) {
+    const last = Math.max(...readable.map((e) => e.readableAt)) - opened.at;
+    const reached = Math.max(...readable.map((e) => e.pageIndex));
+    lines.push(`${readable.length} صفحة فيها كلام صارت تُقرأ بالعربي بعد ${sec(last)} من الفتح${reached < opened.pages - 1 ? ` (وصل إلى صفحة ${reached + 1} من ${opened.pages})` : ''}`);
+  }
+  const shownFrames = frames?.strokes ? frames : [...scoped].reverse().find((e) => e.from === 'frames')?.frames ?? frames;
+  lines.push(...frameLines(shownFrames));
   const stall = readerStall(scoped);
   if (stall.views > 0) lines.push(`انتظار القارئ (المعيار الأول، الهدف صفر): ${sec(stall.totalMs)} إجمالًا · ${stall.views} مرة وقفتَ على صفحة لم تجهز · أطول ${sec(stall.maxMs)} · وسيط ${sec(stall.medianMs)}${stall.failed ? ` · فشل ${stall.failed}` : ''}`);
   else if (scoped.some((e) => e.from === 'stall')) lines.push('انتظار القارئ: 0 ث');

@@ -51,8 +51,8 @@ import { updatableLink } from '../lib/server-update.js';
 import { announceCover, coverCandidates, knownCover, nativeCover, onCoverKnown, rememberCover } from './covers.js';
 import { setImageRescue } from '../lib/image-heal.js';
 import { setTranslationLocked, translationLocked } from '../lib/translate-settings.js';
-import { diagnoseCleaning, jobFinished, jobProgress, jobStop } from '../lib/translation-native.js';
-import { clearPerf, formatReport, readPerf, summarize } from '../lib/translate-perf.js';
+import { diagnoseCleaning, frameReport, jobFinished, jobProgress, jobStop } from '../lib/translation-native.js';
+import { clearPerf, formatReport, frameLines, readPerf, summarize } from '../lib/translate-perf.js';
 import { BLOCK_TEXT, createJobRunner } from '../lib/translate-jobs.js';
 import { cachedPage } from '../lib/translate.js';
 import { countLabel } from './plural.js';
@@ -1239,6 +1239,9 @@ export function mountV35(deps, { page = 'home' } = {}) {
       const entries = readPerf();
       const s = summarize(entries);
       if (!s.pages) body.append(el('p', null, 'لا قياس بعد. ترجم صفحات وعد إلى هنا.'));
+      const screen = el('div');
+      body.append(screen);
+      void frameReport().then((f) => screen.replaceChildren(...frameLines(f).map((line) => el('p', null, line))));
       for (const [label, g] of [['صفحة بلا نص', s.textless], ['صفحة فيها حوار', s.text]]) {
         if (!g.pages) continue;
         body.append(el('p', null, `${label}: ${sec(g.median)} (وسيط ${g.pages} صفحة)`));
@@ -1304,7 +1307,7 @@ export function mountV35(deps, { page = 'home' } = {}) {
       copy.innerHTML = `${glyph('share')}<span>انسخ التقرير</span>`;
       copy.onclick = async () => {
         try {
-          await navigator.clipboard.writeText(formatReport(readPerf(), cleaning, { version: appVersion(), key: (await deviceKey())?.set ? 'device' : 'server' }) + leftReport(await readLeft()));
+          await navigator.clipboard.writeText(formatReport(readPerf(), cleaning, { version: appVersion(), key: (await deviceKey())?.set ? 'device' : 'server', frames: await frameReport() }) + leftReport(await readLeft()));
           toast('انسخ. ألصقه لي');
         } catch {
           toast('تعذّر النسخ');
@@ -1467,7 +1470,7 @@ export function mountV35(deps, { page = 'home' } = {}) {
     if (warmKey && warmKey !== state.warmKey && available()) {
       state.warmKey = warmKey;
       clearTimeout(state.warmTimer);
-      state.warmTimer = setTimeout(() => warmChapter(readerEngine, next), 600);
+      state.warmTimer = setTimeout(() => warmChapter(readerEngine, next, 3, { sync, ref }), 600);
     }
     paintProgress(w, readCount, counted.length);
     paintStats(w);

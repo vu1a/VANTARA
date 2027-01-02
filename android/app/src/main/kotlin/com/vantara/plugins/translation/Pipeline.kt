@@ -24,9 +24,9 @@ private const val OUT_CAP = 2_500L * 1024 * 1024
 private const val OUT_KEEP = 2_000L * 1024 * 1024
 private const val THUMB_PIXELS = 3_200_000.0
 
-class Pipeline(private val context: Context, private val store: ModelStore, private val ocrWork:InferenceWork=InferenceWork.HEAVY) {
+internal class Pipeline(private val context: Context, private val store: ModelStore, private val ocrWork:InferenceWork=InferenceWork.HEAVY) : PageReads.Source {
     private val fonts = FontCatalog(context.assets)
-    private var detector: Detector? = null
+    private var detectors: Detectors? = null
     private var glyphs: GlyphSegmenter? = null
     private var inpainter: Inpainter? = null
     private var ocr: LatinOcr? = null
@@ -49,7 +49,24 @@ class Pipeline(private val context: Context, private val store: ModelStore, priv
         }
     }
 
-    private fun detector(perf: Perf) = detector ?: load(perf, "rtdetr") { Detector(store.file("rtdetr")) }.also { detector = it }
+    /**
+     * كاشف لكل صفحة تُقرأ معًا. الأول يجرّب خيوطه ([EngineTuner]) وهو للصفحة التي أمامك: وحدها يهمها زمن النداء لا عددها في الدقيقة. وما بعده بخيط
+     * واحد لكلٍّ. يُفتح الواحد حين تلزمه صفحة، فجوال لا يترجم إلا صفحة لا يحمل غير واحد.
+     */
+    private inner class Detectors(private val file: File) {
+        private val free = ArrayList<Detector>(); private var first: Detector? = null
+        private var opened = false; private var closed = false
+        fun <T> use(urgent: Boolean, perf: Perf, block: (Detector) -> T): T {
+            val held = synchronized(this) { (free.firstOrNull { (it === first) == urgent } ?: free.firstOrNull())?.also { free.remove(it) } } ?: open(perf)
+            try { return block(held) } finally { if (!synchronized(this) { !closed && free.add(held) }) held.close() }
+        }
+        private fun open(perf: Perf): Detector {
+            val alone = synchronized(this) { opened.also { opened = true } }
+            return load(perf, "rtdetr") { if (alone) EngineTuner.singleThread { Detector(file) } else Detector(file) }.also { if (!alone) synchronized(this) { first = it } }
+        }
+        fun close() = synchronized(this) { closed = true; free.forEach { it.close() }; free.clear() }
+    }
+    private fun detectors() = detectors ?: Detectors(store.file("rtdetr")).also { detectors = it }
     private fun glyphs(perf: Perf) = glyphs ?: load(perf, "ctd") { GlyphSegmenter(store.file("ctd")) }.also { glyphs = it }
     private val lamaLock = Any()
     private fun inpainter(perf: Perf): Inpainter {
@@ -71,9 +88,9 @@ class Pipeline(private val context: Context, private val store: ModelStore, priv
 
     @Synchronized
     fun unload() {
-        detector?.close(); glyphs?.close(); ocr?.close()
+        detectors?.close(); glyphs?.close(); ocr?.close()
         synchronized(lamaLock) { inpainter?.close(); inpainter = null }
-        detector = null; glyphs = null; ocr = null
+        detectors = null; glyphs = null; ocr = null; warmed = false
         readers?.let { it.fast.close(); it.careful.close() }; readers = null
         synchronized(quicks) { quicks.clear() }
         synchronized(failures) { failures.clear() }
@@ -99,9 +116,11 @@ class Pipeline(private val context: Context, private val store: ModelStore, priv
     }.also { readers = it }
 
     /** الملف مقروءًا ومفكوكًا بمقاسه، قبل دور المعالج: صفحتان تُفكّان معًا بينما نموذج صفحة أخرى يعمل. */
-    internal class Opened(val hash: String, val pixels: PagePixels, val cached: QuickPage?)
+    internal class Opened(val hash: String, val pixels: PagePixels, val cached: QuickPage?) {
+        val spans by lazy { QuickStrip.spans(pixels.width, pixels.height) }
+    }
 
-    internal fun open(file: File, perf: Perf): Opened {
+    override fun open(file: File, perf: Perf): Opened {
         val (bytes, hash) = read(file, perf)
         synchronized(quicks) { quicks[hash] }?.let { perf.count("quickReused"); return Opened(hash, NoPixels(it.width, it.height), it) }
         return Opened(hash, perf.time("decode") { pagePixels(bytes) }, null)
@@ -109,22 +128,44 @@ class Pipeline(private val context: Context, private val store: ModelStore, priv
 
     /** كشف وقراءة فقط: لا CTD ولا فقاعات ولا LaMa. النتيجة تُحفظ للتبييض والرسم. */
     /** الكاشف والقارئان في الذاكرة قبل أول صفحة: تحميلهما كان من حساب أول صفحة وحدها (2.9 ث وجاراتها 0.7). */
-    internal fun warm(perf: Perf) { if (store.isInstalled()) synchronized(this) { detector(perf); readers(perf) } }
-
-    internal fun quick(o: Opened, perf: Perf): QuickPage {
-        o.cached?.let { return it }
-        synchronized(quicks) { quicks[o.hash] }?.let { return it }
-        store.requireInstalled()
-        val (det, ocr) = synchronized(this) { detector(perf) to readers(perf) }
-        return QuickReader.page(o.pixels, o.hash, det, ocr, perf).also { page -> synchronized(quicks) { quicks[o.hash] = page } }
+    internal fun warm(perf: Perf) {
+        if (warmed || !store.isInstalled()) return
+        warmed = true
+        val (det, ocr) = engine(perf)
+        // أول نداء للجلسة يحجز ذاكرتها ويقرأ أوزانها من القرص: على ورقة بيضاء الآن، لا على أول صفحة
+        val blank = RgbImage(64, 64, ByteArray(64 * 64 * 3) { -1 })
+        det.use(true, perf) { d -> perf.time("warmRun") { repeat(2) { d.detect(blank) } } }
+        perf.time("warmRun") { Ort.reading { ocr.fast.recognizeRaw(blank); ocr.careful.recognizeRaw(blank) } }
     }
+
+    @Volatile private var warmed = false
+
+    private fun engine(perf: Perf) = synchronized(this) { detectors() to readers(perf) }
+
+    override fun quick(o: Opened, perf: Perf, urgent: Boolean): QuickPage {
+        known(o)?.let { return it }
+        store.requireInstalled()
+        val (det, ocr) = engine(perf)
+        return det.use(urgent, perf) { QuickReader.page(o.pixels, o.hash, it, ocr, perf) }.also { page -> synchronized(quicks) { quicks[o.hash] = page } }
+    }
+    private fun known(o: Opened) = o.cached ?: synchronized(quicks) { quicks[o.hash] }
+
+    /** شريحة من شريط طويل ([QuickStrip]). */
+    override fun part(o: Opened, n: Int, perf: Perf, urgent: Boolean): QuickStrip.Part {
+        store.requireInstalled()
+        val (det, ocr) = engine(perf)
+        return det.use(urgent, perf) { QuickStrip.part(o.pixels, o.hash, n, o.spans[n], it, ocr, perf) }
+    }
+    /** الشرائح كلها: الصفحة كما لو قُرئت دفعة واحدة، وتُحفظ. بعضها: أولها، ولا يُحفظ. */
+    override fun joined(o: Opened, parts: List<QuickStrip.Part>): QuickPage =
+        QuickStrip.join(o.hash, o.pixels.width, o.pixels.height, o.spans, parts).also { if (parts.size == o.spans.size) synchronized(quicks) { quicks[o.hash] = it } }
 
     /** حد صورتين متتاليتين. النسختان المكمّلتان تحلان محل ما حُفظ للصفحتين، فيرسم كل نصف في صورته. null = لا تغيير. */
     internal fun seam(above: File, below: File, up: QuickPage, down: QuickPage, apart: Boolean, perf: Perf): QuickSeam.Joined? {
         if (!QuickSeam.edges(up).bottom && !QuickSeam.edges(down).top) return null
-        val (det, ocr) = synchronized(this) { detector(perf) to readers(perf) }
+        val (det, ocr) = engine(perf)
         val a = perf.time("decode") { pagePixels(above.readBytes()) }; val b = perf.time("decode") { pagePixels(below.readBytes()) }
-        return QuickReader.seam(a, up, b, down, det, ocr, perf, apart)?.also { keep(it.above); keep(it.below) }
+        return det.use(false, perf) { QuickReader.seam(a, up, b, down, it, ocr, perf, apart) }?.also { keep(it.above); keep(it.below) }
     }
 
     /** مناطق بعينها لـLuna ([QuickReader.eyes])، والصفحة المحفوظة تأخذها فيرسمها renderPage. */
@@ -158,8 +199,13 @@ class Pipeline(private val context: Context, private val store: ModelStore, priv
     /**
      * مصغّرة JPEG base64 للسياق عند Luna (عرض ≤ 1080، ≤ 3.2 مليون بكسل).
      */
-    fun thumbnail(file: File, maxWidth: Int = 1080): String {
-        val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return ""
+    fun thumbnail(file: File, maxWidth: Int = 1080): String = thumbnail(BitmapFactory.decodeFile(file.absolutePath), maxWidth)
+
+    /** من الصفحة المفكوكة لقراءتها، فلا تُفك ثانية. شريط يُفك نوافذ لا صورة كاملة له هنا: يرجع فارغًا. */
+    internal fun thumbnail(o: Opened): String = thumbnail((o.pixels as? BitmapPixels)?.bmp)
+
+    private fun thumbnail(bmp: Bitmap?, maxWidth: Int = 1080): String {
+        bmp ?: return ""
         // سياق لـLuna (من يتكلم، النبرة) والنص نفسه يصلها مقروءًا: عرض ≤ 1080 وبكسلات ≤ 3.2 مليون
         // تكفي، والرفع على نت ضعيف أصغر بكثير (وأرخص عند Luna)
         val s = minOf(1.0, maxWidth.toDouble() / bmp.width, Math.sqrt(THUMB_PIXELS / (bmp.width.toDouble() * bmp.height)))
@@ -452,16 +498,21 @@ private class NoPixels(override val width: Int, override val height: Int) : Page
     override fun window(b: Box): RgbImage = error("pixels not needed")
 }
 
+/** صفوف قليلة في المرة: نسخة وسيطة بحجم الصفحة كلها (10MB) كانت تُحجز وتُرمى مع كل صفحة، فيعمل جامع الذاكرة والإصبع يلف. */
+private const val ROWS = 64
 private fun rgb(bmp: Bitmap, b: Box): RgbImage {
-    val px = IntArray(b.w * b.h)
-    bmp.getPixels(px, 0, b.w, b.x1, b.y1, b.w, b.h)
-    val out = ByteArray(px.size * 3)
+    val px = IntArray(b.w * minOf(ROWS, b.h))
+    val out = ByteArray(b.w * b.h * 3)
     var o = 0
-    for (p in px) { out[o++] = (p shr 16).toByte(); out[o++] = (p shr 8).toByte(); out[o++] = p.toByte() }
+    for (y in 0 until b.h step ROWS) {
+        val rows = minOf(ROWS, b.h - y)
+        bmp.getPixels(px, 0, b.w, b.x1, b.y1 + y, b.w, rows)
+        for (i in 0 until b.w * rows) { val p = px[i]; out[o++] = (p shr 16).toByte(); out[o++] = (p shr 8).toByte(); out[o++] = p.toByte() }
+    }
     return RgbImage(b.w, b.h, out)
 }
 
-private class BitmapPixels(private val bmp: Bitmap) : PagePixels {
+private class BitmapPixels(val bmp: Bitmap) : PagePixels {
     override val width = bmp.width
     override val height = bmp.height
     override fun window(b: Box) = rgb(bmp, b)

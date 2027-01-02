@@ -203,12 +203,14 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `Detector.kt` ~150L — exports: Box, Detection, Detector
 - `DeviceKey.kt` ~100L — exports: DeviceKey, KeystoreSealer
 - `DeviceLuna.kt` ~100L — exports: DeviceLuna
-- `EngineTuner.kt` ~40L — exports: EngineTuner
+- `EngineTuner.kt` ~50L — exports: EngineTuner
 - `FontCatalog.kt` ~150L — exports: Letters, Lettering, FontCatalog
+- `FrameTally.kt` ~30L — exports: FrameTally
+- `FrameWatch.kt` ~60L — exports: FrameWatch
 - `GlyphSegmenter.kt` ~150L — exports: GlyphSegmenter
 - `HeavyRoi.kt` ~50L — exports: HeavyRoi
 - `InferenceBudget.kt` ~30L — exports: InferenceBudget
-- `InferenceLanes.kt` ~70L — exports: InferenceWork, InferenceLanes
+- `InferenceLanes.kt` ~80L — exports: InferenceWork, InferenceLanes
 - `InkPress.kt` ~300L — exports: InkPress
 - `InpaintPolicy.kt` ~10L — exports: InpaintPolicy
 - `Inpainter.kt` ~80L — exports: Inpainter
@@ -223,8 +225,9 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `Ort.kt` ~250L — exports: Ort, RgbImage
 - `PageLettering.kt` ~300L — exports: TextArea, BubbleStyle, PageLettering
 - `PagePublisher.kt` ~30L — exports: PagePublisher
-- `Perf.kt` ~30L — exports: Perf
-- `Pipeline.kt` ~500L — exports: Pipeline, NoPixels, BitmapPixels, RegionPixels
+- `PageReads.kt` ~60L — exports: PageReads
+- `Perf.kt` ~40L — exports: Perf
+- `Pipeline.kt` ~550L — exports: Pipeline, NoPixels, BitmapPixels, RegionPixels
 - `PriorityGate.kt` ~200L — exports: PriorityGate
 - `QuickEyes.kt` ~300L — exports: QuickEyes
 - `QuickInk.kt` ~700L — exports: QuickInk, Veil
@@ -232,6 +235,8 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `QuickReader.kt` ~500L — exports: QuickReader
 - `QuickRegions.kt` ~150L — exports: QuickRegions
 - `QuickSeam.kt` ~200L — exports: QuickSeam
+- `QuickStrip.kt` ~40L — exports: QuickStrip
+- `QuietThreads.kt` ~50L — exports: QuietThreads, Motion
 - `Regions.kt` ~150L — exports: Bubble, Region, Regions
 - `RenderSafety.kt` ~50L — exports: RenderSafety
 - `ResidualLatin.kt` ~60L — exports: ResidualLatin
@@ -239,6 +244,7 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `RoiMaskComposer.kt` ~80L — exports: RoiMaskComposer
 - `RoiProbabilities.kt` ~20L — exports: RoiProbabilities
 - `SmoothFill.kt` ~300L — exports: SmoothFill
+- `SseSqueeze.kt` ~80L — exports: SseSqueeze
 - `TextureFill.kt` ~100L — exports: TextureFill
 - `TranslationJobService.kt` ~150L — exports: TranslationJobService
 - `TranslationPlugin.kt` ~550L — exports: TranslationPlugin
@@ -570,7 +576,7 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `lettering.js` ~800L — الخطّاط على الشاشة (العقد 5): من أسلوب الأصل (`region.style` من بكسلاته)، ونبرة المشهد (`mood`)، وحزمة العمل — exports: packs, packFor, packId, VOICE_GROUPS, VOICE_SIZE, withVoices, MOODS, polish +19 — tests: lettering.test.js, translate-saved.test.js, translate-settings.test.js
 - `local-media.js` ~200L — VANTARA Local Media Vault — تخزين دائم للصور والـGIF المتحركة في IndexedDB. — exports: LOCAL_MEDIA_PREFIX, isLocalMediaRef, putLocalMedia, getCachedLocalMediaUrl, resolveLocalMedia, bindLocalMediaSrc, preloadLocalMedia, deleteLocalMedia — tests: residency-ten-of-ten.test.js
 - `luna-core.js` ~1.4kL — نواة Luna المشتركة: البرومبت، المخطط، محلّل البث، وقواعد التصحيح. يعمل بها الخادم — exports: LUNA_MODEL, LUNA_RESPONSES_URL, LUNA_PRICE_PER_M, LUNA_EFFORTS, LUNA_KINDS, leftOf, LUNA_MOODS, LUNA_TERM_KINDS +53 — tests: luna-core.test.js
-- `luna-device.js` ~250L — الترجمة بمفتاح «هذا الجهاز» (العقد 4): النداء من الطبقة الأصلية إلى OpenAI مباشرة، ولا يمر على أي خادم — exports: deviceSpendKey, createDeviceStream — tests: luna-device.test.js
+- `luna-device.js` ~300L — الترجمة بمفتاح «هذا الجهاز» (العقد 4): النداء من الطبقة الأصلية إلى OpenAI مباشرة، ولا يمر على أي خادم — exports: deviceSpendKey, createDeviceStream — tests: luna-device.test.js
 - `manga-alias-store.js` ~350L — ذاكرة الأسماء البديلة لأعمال المانجا: مفتاح العمل ← أسماؤه الأخرى. — exports: storageFailures, flushLearned, loadAliases, twinsAt, setTwinAliases, aliasMap, learnAliases, learnAliasesOf +19 — tests: catalogue-open.test.js, chapter-store.test.js, library-index.test.js, list-at-rest.test.js +9
 - `manga-aliases.js` ~60L — الأسماء البديلة لعمل مانجا كما يكتبها مصدره — أساس الهوية الواحدة. — exports: splitNames, aliasesFromText, aliasesFromDoc — tests: manga-identity.test.js
 - `manga-art.js` ~100L — غلاف عمل المانجا وبنره في صفحة العمل: يُحسم كله في الخفاء ثم يظهر مرة واحدة، فلا يتبدل غلاف أو بنر أمام الق… — exports: BANNER_MIN_WIDTH, BANNER_MIN_RATIO, GIF_MIN_WIDTH, SOURCE_MARGIN, cachedArt, rememberArt, _resetArt, artScore +4 — tests: manga-art.test.js
@@ -644,12 +650,12 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `translate-jobs.js` ~550L — ترجمة الفصول مقدمًا: تختار مصدرًا إنجليزيًا ومن فصل إلى فصل، والجوال يترجم — exports: LINE_LOOKAHEAD, BLOCKING, foreignSources, pickChapters, createJob, progressOf, finishedText, nextWork +9 — tests: translate-jobs.test.js
 - `translate-key.js` ~60L — مفتاح الترجمة: أين هو ومن يستعمله. لا يحمل المفتاح نفسه ولا يحفظه في أي مكان (العقد 4، قرار المالك 30 ديسمب… — exports: deviceKeySupported, KEY_ERRORS, looksLikeKey, deviceKey, deviceKeySet, saveDeviceKey, removeDeviceKey, deviceSpend +4 — tests: translate-key.test.js
 - `translate-learn.js` ~150L — Luna تتعلم من الفصول العربية الموجودة لنفس العمل. — exports: LESSON_PAIRS, isForeignRow, askedLang, isArabicRow, isEnglishRow, pickLessonChapter, alignPairs, learnedChapter +2 — tests: translate-learn.test.js
-- `translate-line.js` ~1.1kL — خط الصفحة: طريق واحد لكل صفحة، من صورتها إلى عربيها، للقارئ وللترجمة المقدّمة معًا. — exports: LEAD, DOUBTFUL, AHEAD, REFILL, readableRegions, bubbleShown, bubblesReady, lostBubbles +2 — tests: reader-translate.test.js, translate-line.test.js, translate-saved.test.js
-- `translate-perf.js` ~400L — سجل أداء الترجمة على الجوال نفسه: لكل صفحة زمن كل مرحلة من دخولها الطابور — exports: PERF_LIMIT, readPerf, recordPerf, clearPerf, stopwatch, summarize, readerStall, quickText +4 — tests: reader-v3.test.js, translate-perf.test.js
+- `translate-line.js` ~1.2kL — خط الصفحة: طريق واحد لكل صفحة، من صورتها إلى عربيها، للقارئ وللترجمة المقدّمة معًا. — exports: LEAD, DOUBTFUL, AHEAD, CHAPTER_MS, REFILL, readableRegions, bubbleShown, bubblesReady +3 — tests: reader-translate.test.js, translate-line.test.js, translate-saved.test.js
+- `translate-perf.js` ~450L — سجل أداء الترجمة على الجوال نفسه: لكل صفحة زمن كل مرحلة من دخولها الطابور — exports: PERF_LIMIT, readPerf, holdPerf, recordPerf, clearPerf, stopwatch, summarize, readerStall +6 — tests: reader-v3.test.js, translate-perf.test.js
 - `translate-review.js` ~100L — ما بقي أجنبيًا في صفحة اكتمل نصها، ولماذا. القاعدة الأولى: ليس كل شيء يُترجم. ما قالت Luna إنه مؤثر أو لافت… — exports: stillForeign, leftovers, LEFT_LIMIT, WHY, readLeft, recordLeft, clearLeft, leftReport +1 — tests: translate-review.test.js
 - `translate-settings.js` ~100L — إعدادات الترجمة — على هذا الجهاز. — exports: translationLocked, setTranslationLocked, readTranslateSettings, normalize, writeTranslateSettings, onTranslateSettings, translateEnabled, translateMode +6 — tests: capabilities.test.js, lettering.test.js, reader-translate.test.js, scope.test.js +1
-- `translate.js` ~400L — أساس الترجمة على الجوال: المحفوظ، والبصمة، وطريق النص إلى Luna، ورسائل الأسباب. الترتيب والمراحل كلها في — exports: PAGE_CACHE_TTL_MS, LOCAL_PIPELINE_VERSION, MAX_REPAIRS, wantsUpgrade, CLEANER, wantsRedraw, showable, pageCacheKey +30 — tests: lettering.test.js, luna-device.test.js, reader-translate.test.js, translate-faces.test.js +4
-- `translation-native.js` ~300L — الترجمة على الجوال: الجسر إلى الإضافة الأصلية `Translation` (Kotlin + ONNX Runtime). — exports: nativeBackend, nativePathFromSrc, stagedPathFromSrc, nativeFileSrc, nativeTranslationAvailable, modelsStatus, downloadModels, cancelDownload +23 — tests: reader-translate.test.js, translation-native.test.js
+- `translate.js` ~400L — أساس الترجمة على الجوال: المحفوظ، والبصمة، وطريق النص إلى Luna، ورسائل الأسباب. الترتيب والمراحل كلها في — exports: PAGE_CACHE_TTL_MS, LOCAL_PIPELINE_VERSION, MAX_REPAIRS, wantsUpgrade, CLEANER, wantsRedraw, showable, pageCacheKey +32 — tests: lettering.test.js, luna-device.test.js, reader-translate.test.js, translate-faces.test.js +4
+- `translation-native.js` ~300L — الترجمة على الجوال: الجسر إلى الإضافة الأصلية `Translation` (Kotlin + ONNX Runtime). — exports: nativeBackend, nativePathFromSrc, stagedPathFromSrc, nativeFileSrc, nativeTranslationAvailable, modelsStatus, downloadModels, cancelDownload +26 — tests: reader-translate.test.js, translation-native.test.js
 - `translation-repair-admission.js` ~40L — exports: canAcceptTranslationRepair — tests: translation-repair-admission.test.js
 - `unified-identity.js` ~150L — الهوية الموحدة عبر الأقسام: دالة تجميع نقية لـ«توحيد المحتوى» (الرئيسية المشتركة). — exports: animeCinemaKey, unifyWorks, unifyFeed — tests: unified-identity-bench.test.js, unified-identity.test.js
 - `update-decision.js` ~60L — عقل قرار «آخر التحديثات» المشترك (المرحلة 1 من docs/plans/2026-11-26-local-latest-updates.ar.md): الخادم — exports: JUMP, eventId, isAbove, decide — tests: latest-engine-rootcause.test.js, latest-engine.test.js, update-decision.test.js
@@ -874,17 +880,17 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `profile.js` ~750L — الملف الشخصي — لك ولأصدقائك: صفحة شخص لا لوحة أرقام. — exports: createProfile — tests: account-switch-teardown.test.js, profile-page.test.js
 - `quick-switcher.js` ~10L — مبدّل الحسابات المحفوظة يستخدم الآن واجهة «من يتابع؟» نفسها (`screenSavedAccountsGate`). — exports: screenSavedAccountsGate
 - `rail-motion.js` ~70L — طيّ شريط الكمبيوتر وفتحه: حركة واحدة متصلة. — exports: moveRail, releaseGrids — tests: rail-motion.test.js
-- `reader-bubbles.js` ~150L — طبقة العربي فوق الصفحة: كل فقاعة في مكانها لحظة وصول عربيها، قبل أن تجهز الصورة النهائية (العقد 3). — exports: warmLetters, markText, unmark, layerOf, hiddenIn, removeLayer, paintLayer — tests: reader-bubbles.test.js
+- `reader-bubbles.js` ~150L — طبقة العربي فوق الصفحة: كل فقاعة في مكانها لحظة وصول عربيها، قبل أن تجهز الصورة النهائية (العقد 3). — exports: warmLetters, markText, unmark, layerOf, hiddenIn, unfinished, removeLayer, paintLayer — tests: reader-bubbles.test.js
 - `reader-core.js` ~350L — منطق القارئ الذكي بلا DOM: ترتيب الفصول، طابور الصور بأولوياته، قرار — exports: chapterSequence, neighbors, chapterTitle, chapterLabel, chapterShort, readRatio, PRELOAD_FROM_RATIO, nextChapterPlan +12 — tests: active-time.test.js, manga-pipeline.test.js, reader-core.test.js, reader-hung-page.test.js +2
 - `reader-cover-worker.js` ~50L — غطاء الفقاعات خارج خيط الواجهة (`reader-cover.js`): `{ page, blob }` صورة صفحة، ثم `{ id, page, region, wid…
 - `reader-cover.js` ~150L — ما يغطي الإنجليزي تحت الفقاعة العربية، من بكسلات الصفحة نفسها. — exports: insideOf, linesPath, coverFrom, coverPath — tests: reader-cover.test.js
 - `reader-scroll.js` ~60L — Existing page index plus a fraction of its height: independent of viewport width. — exports: readingPosition, readingTop, createReadingFollower — tests: reader-scroll.test.js
 - `reader-stalls.js` ~100L — مسجّل وقفات التمرير في القارئ: Debug فقط، ومن «إظهار التشخيص» فقط (lib/diagnostics-ui.js). — exports: FRAME_GAP_MS, HOLD_FRAMES, LOOKBACK_MS, detectStall, createStallRecorder — tests: reader-stalls.test.js
-- `reader-translate.js` ~650L — الترجمة داخل القارئ: أي فصل، متى، وبأي ترتيب. — exports: speedOf, translationReady, createStallClock, needsTranslation, endWorkSession, translationOn, setTranslation, swapPageImage +2 — tests: foreign-languages.test.js, reader-swap.test.js, reader-translate.test.js, reader-v3.test.js
+- `reader-translate.js` ~700L — الترجمة داخل القارئ: أي فصل، متى، وبأي ترتيب. — exports: speedOf, translationReady, createStallClock, needsTranslation, endWorkSession, translationOn, setTranslation, prepareReading +3 — tests: foreign-languages.test.js, reader-stuck-tools.test.js, reader-swap.test.js, reader-translate.test.js +1
 - `reader-zoom.js` ~50L — Page zoom geometry. The image sits at `base` (its on-screen rect at scale 1) and is drawn with — exports: ZOOM_MIN, ZOOM_MAX, zoomAround, clampPan, clampSides, DOUBLE_TAP_MS, isDoubleTap — tests: reader-zoom.test.js
 - `reader.css` ~850L — القارئ الذكي. الصفحات تملأ الشاشة، والشريطان زجاجٌ يظهر بلمسة ويختفي — tests: reader-scrub.test.js, reader-stuck-tools.test.js
 - `reader.js` ~1.1kL — exports: warmChapter, openSmartReader — tests: manga-pipeline.test.js, reader-anchor.test.js, reader-arrows.test.js, reader-chapter-cache.test.js +11
-- `reading.js` ~250L — عين الفصل — «قرأته» لكل فصل على حدة. — exports: AUTO_READ_RATIO, HISTORY_READ_RATIO, _resetPending, shortRef, chapterKeyOf, legacyChapterKeys, sameChapterKey, chapterKeysAcross +15 — tests: downloads.test.js, link.test.js, manga-work.test.js, reading-refs.test.js +2
+- `reading.js` ~250L — عين الفصل — «قرأته» لكل فصل على حدة. — exports: AUTO_READ_RATIO, HISTORY_READ_RATIO, _resetPending, shortRef, chapterKeyOf, legacyChapterKeys, sameChapterKey, chapterKeysAcross +15 — tests: downloads.test.js, link.test.js, manga-work.test.js, reader-chapter-cache.test.js +4
 - `season-world.css` ~250L — ═════════════ «الموسم أولًا»: المواسم علب على رف (cinema/season-first.js) ═════════════
 - `sections.js` ~40L — أقسام VANTARA — هيكل واحد، وهوية لكل قسم. — exports: SECTIONS, readSection, writeSection — tests: sections.test.js
 - `server-sheet.css` ~1.6kL — ورقة السيرفرات — الأنمي (أزرق) والسينما (أحمر) بالمكوّن نفسه (server-sheet.js).
@@ -1344,7 +1350,7 @@ hold the sections of the closure file beside them; open the section, not the clo
 - `translation-batch.ts` ~200L — exports: LUNA_BATCH_LIMITS, handleTranslateTextBatch — tests: translation-batch.integration.test.ts, translation-stream.integration.test.ts
 - `translation-key.ts` ~250L — مفتاح الترجمة على الخادم (العقد 4): يضعه المالك من التطبيق، ويختار من يستخدمه وبأي سقف. — exports: TRANSLATION_KEY_PATH, translationAccess, handleTranslationKey — tests: translation-key.integration.test.ts
 - `translation-lettering.ts` ~10L — الخط وقاعدة God: في النواة المشتركة بين الخادم والجهاز (`apps/web/lib/luna-core.js`). — exports: LETTERING_INKS, LETTERING_INTENSITIES, LETTERING_ROLES, LETTERING_SCHEMA, normalizeLettering, safeGodTranslation, validateGodTranslation, LetteringStyle — tests: translation-lettering.test.ts
-- `translation-stream.ts` ~550L — بث الترجمة: `POST /v1/translate/text-batch` مع `stream: true` (العقد 1). — exports: handleTranslateTextStream, handleTranslateLook — tests: translation-stream.integration.test.ts
+- `translation-stream.ts` ~600L — بث الترجمة: `POST /v1/translate/text-batch` مع `stream: true` (العقد 1). — exports: handleTranslateTextStream, handleTranslateLook — tests: translation-stream.integration.test.ts
 - `types.ts` ~90L — أنواع D1 وبيئة الـWorker، مكتوبة يدويًا. — tests: atomic-sync.integration.test.ts, authorization.test.ts, batch2-core-invariants.integration.test.ts, context.test.ts +9
 - `updates.ts` ~400L — Update Engine — المصادر تكتشف، وVANTARA يقرّر ويحفظ الحقيقة. — exports: eventId, parseReport, decide, handleUpdatesObserve, handleUpdatesTwins, handleUpdatesList — tests: collectors.integration.test.ts, d1-read-paths.test.ts, manga-sites.test.ts, scheduled.integration.test.ts +1
 - `version-gate.ts` ~300L — بوابة الحد الأدنى للإصدارات (Stable وDebug، لكل منصة باستقلال تام) — تعمل قبل أي استعلام D1. — exports: UPDATE_URLS, UPDATE_URL, parseVersion, compareVersion, isVersionGateEnforced, normalizeChannel, normalizePlatform, activeMinVersionFor +2 — tests: version-gate.test.ts
