@@ -57,7 +57,7 @@
 .v35 .dw-bar h1 { font-size: var(--fs-display); font-weight: var(--fw-title); line-height: var(--lh-body); letter-spacing: 0; text-shadow: 0 1px 14px rgba(0, 0, 0, 0.6); }
 .v35 .dw-find { position: relative; display: flex; align-items: center; gap: var(--sp-8); height: 46px; padding-inline: var(--sp-12) var(--sp-4); border-radius: var(--r-pill); background: color-mix(in srgb, var(--surface-2) 86%, transparent); }
 .v35 .dw-find > .icon { flex: none; color: var(--text-2); }
-.v35 .dw .dw-input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text-1); font-size: var(--fs-title-sm); font-weight: var(--fw-text); outline: none; }
+.v35 .dw .dw-input { flex: 1; width: 0; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text-1); font-size: var(--fs-title-sm); font-weight: var(--fw-text); outline: none; }
 .v35 .dw-find:focus-within { box-shadow: 0 0 0 1.5px var(--veil-5); }
 .v35 .dw .dw-input::placeholder { color: var(--text-2); opacity: 1; font-size: var(--fs-body); }
 .v35 .dw .dw-input::-webkit-search-cancel-button { display: none; }

@@ -92,8 +92,8 @@ export async function runJoinAndInvite() {
   await wait(600);
   const out = { asked: answers.map(seen), sendBefore: seen(send) };
   answers[1].click();
-  await wait(600);
-  out.sendAfter = seen(send);
+  // الجواب يضع المؤشر في الحقل فتفتح لوحة المفاتيح: على شاشة صغيرة يُنزل إلى الزر كما ينزل صاحبها
+  for (const t0 = performance.now(); !out.sendAfter && performance.now() - t0 < 4000;) { await wait(150); send.scrollIntoView({ block: 'center' }); out.sendAfter = seen(send); }
   out.answersAfter = answers.some(seen);
   page.querySelector('.vacct__close').click();
   const pixels = qrCanvas('https://join.example/?invite=0123456789abcdef0123456789abcdef')?.getContext('2d').getImageData(4, 4, 7, 7).data;

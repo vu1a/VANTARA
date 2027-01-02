@@ -125,6 +125,8 @@ export async function searchOnSection() {
     let ten = [];
     for (let i = 0; i < 80 && ten.length < 8; i += 1) { await wait(100); ten = [...document.querySelectorAll('#worldSearch .dw-ten-b[data-ref]')]; }
     const input = document.querySelector('#worldSearch .dw-input'), r = input.getBoundingClientRect();
-    return { on: document.querySelector('#worldSearch .dw-worlds .on')?.textContent.trim(), ten: ten.length, blocked: ten.filter((n) => /vtuber is scary/.test(n.dataset.ref)).length, kinds: [...new Set(ten.map((n) => n.dataset.kind))], doors: document.querySelectorAll('#worldSearch .dw-ask-b').length, field: r.width > 100 && Boolean(input.placeholder) };
+    // الخانة كلها داخل الشاشة: على عرض 320 كانت تخرج من اليسار ومعها زر المسح
+    const bar = input.parentElement.getBoundingClientRect(), inside = bar.left >= 0 && bar.right <= innerWidth;
+    return { on: document.querySelector('#worldSearch .dw-worlds .on')?.textContent.trim(), ten: ten.length, inside, blocked: ten.filter((n) => /vtuber is scary/.test(n.dataset.ref)).length, kinds: [...new Set(ten.map((n) => n.dataset.kind))], doors: document.querySelectorAll('#worldSearch .dw-ask-b').length, field: r.width > 100 && Boolean(input.placeholder) };
   } finally { window.fetch = real; Storage.prototype.setItem = write; }
 }

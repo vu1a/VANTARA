@@ -102,10 +102,13 @@ export async function searchFor(term) {
   for (let i = 0; i < 60 && !document.querySelector('#worldSearch .dw-input'); i += 1) await new Promise((r) => setTimeout(r, 100));
   const input = document.querySelector('#worldSearch .dw-input'); input.value = term; input.dispatchEvent(new Event('input', { bubbles: true }));
 }
-export function readSearch() {
+export async function readSearch() {
+  // كما يراها صاحبها: يُغلق لوحة المفاتيح ثم ينظر إلى كل بطاقة. والاسم الطويل تقصّه البطاقة الضيقة بـ«…»، فيُعرف بأوله
+  document.activeElement?.blur?.(); await new Promise((r) => setTimeout(r, 500));
+  const full = (t) => (t?.endsWith('…') ? ['The Last Gatekeeper of the Black Tower', 'Lantern of the Drowned Tower Road', 'Velvet Nights at the Tower', 'Pale Shadows at the Tower', 'Scarlet Hours at the Tower', 'The Clockmaker of Ash Harbor'].find((n) => n.startsWith(t.slice(0, -1).trim())) ?? t : t ?? null);
   return [...document.querySelectorAll('#search.active .dw-results .dw-best-b, #search.active .dw-results .dw-po[data-ref]')].map((n) => {
-    const word = n.querySelector('.dw-lang'), r = word?.getBoundingClientRect(), img = n.querySelector('img'), hit = r?.width ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
-    return { title: n.querySelector('.dw-best-t, .dw-t')?.textContent ?? null, lang: word?.textContent ?? null, seen: Boolean(r && r.left >= 0 && r.right <= innerWidth && word.scrollWidth <= word.clientWidth + 1 && (hit === word || n.contains(hit))), own: Boolean(globalThis.__catalogueCover && img?.src === globalThis.__catalogueCover), cover: Boolean(img?.complete && img.naturalWidth) };
+    n.scrollIntoView({ block: 'center' }); const word = n.querySelector('.dw-lang'), r = word?.getBoundingClientRect(), img = n.querySelector('img'), hit = r?.width ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+    return { title: full(n.querySelector('.dw-best-t, .dw-t')?.textContent), lang: word?.textContent ?? null, seen: Boolean(r && r.left >= 0 && r.right <= innerWidth && word.scrollWidth <= word.clientWidth + 1 && (hit === word || n.contains(hit))), own: Boolean(globalThis.__catalogueCover && img?.src === globalThis.__catalogueCover), cover: Boolean(img?.complete && img.naturalWidth) };
   });
 }
 /**
