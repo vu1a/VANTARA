@@ -76,14 +76,20 @@ export const unmark = (node) => { if (node?.isConnected) run(node, [{ opacity: 1
 export const layerOf = (frame) => frame?.querySelector?.(':scope > .rd-tl-layer') ?? null;
 /** فقاعات وصل عربيها ولم تُعرض (لا تدخل، أو داخل فقاعتها غير معروف): صفحتها لا تُقرأ كاملة قبل الرسم النهائي. */
 export const hiddenIn = (frame) => [...(layerOf(frame)?.drawn?.values() ?? [])].filter((d) => !d.shown).length;
+/** بقي فيها ما لم يُرسم لأن نصيبها من الإطار انتهى. */
+export const unfinished = (frame) => layerOf(frame)?.unfinished === true;
 export const removeLayer = (frame) => layerOf(frame)?.remove();
 
 /**
  * يرسم ما وصل من فقاعات الصفحة ويحدّث ما تغيّر وحده. الطبقة موسومة ببصمة صفحتها ولا تُوضع إلا على صورة بأبعادها:
  * إطار تبدّلت صورته (مصدر آخر) لا يأخذ عربي غيرها. `again` تُنادى حين يصل خط تنتظره فقاعة. يرجع عدد المعروضة،
  * و`hiddenIn(frame)` عدد ما ينتظر الصورة النهائية.
+ *
+ * `until`: لحظة ينتهي عندها نصيبها من الإطار. فقاعة على الأقل في كل مرة، وما بقي تقوله `unfinished(frame)`: النداء التالي يكمل منها. صفحة
+ * من ثماني عشرة فقاعة دفعةً واحدة كانت تأخذ عدة إطارات من اللف. `ahead`: الصفحة ليست على الشاشة بعد: تُبنى فقاعاتها وتوضع كلها مرة حين تكتمل،
+ * فلا يُحسب تخطيط الصفحة وتُرسم مع كل فقاعة.
  */
-export function paintLayer(frame, img, state, again = () => {}) {
+export function paintLayer(frame, img, state, again = () => {}, until = Infinity, ahead = false) {
   const { width, height, hash, pack } = state;
   if (img.naturalWidth > 0 && Math.abs(img.naturalWidth / img.naturalHeight - width / height) > 0.02 * (width / height)) { removeLayer(frame); return 0; }
   let layer = layerOf(frame);
@@ -105,19 +111,24 @@ export function paintLayer(frame, img, state, again = () => {}) {
   const ids = new Set(state.regions.map((r) => r.id));
   for (const [id, { nodes }] of layer.drawn) if (!ids.has(id)) { nodes.forEach((n) => n.remove()); layer.drawn.delete(id); }
   const [covers, texts] = layer.children;
+  layer.unfinished = false;
+  layer.later ??= [];
+  let wrote = 0;
   for (const region of state.regions) {
+    if (wrote && performance.now() > until) { layer.unfinished = true; break; }
     const told = state.arabic[region.id];
     // الصوت من شكل الأصل ومن القصة معًا، ومن خطّاط هذا الموقع (lettering.js `voiceOf`)
     const hit = told && { ...told, ...spokenAs(region, told) };
     const arabic = bubbleShown(region, hit) ? hit.arabic.trim() : null;
     // النص نفسه قد يعود بنبرة أو وصفة (نظرة المحرّر): الفقاعة تأخذها
-    const said = arabic && JSON.stringify([arabic, hit.kind, hit.mood, hit.force, hit.emphasis, hit.recipe]);
+    const said = arabic && JSON.stringify([arabic, hit.kind, hit.mood ?? 'calm', hit.force, hit.emphasis ?? [], hit.recipe]);
     const old = layer.drawn.get(region.id);
     if ((old && old.said === said && !(old.plain && faceReady(pack, hit, region.style, again))) || (!old && !arabic)) continue;
     old?.nodes.forEach((n) => n.remove());
     layer.drawn.delete(region.id);
     if (!arabic) continue;
     if (!packReady(pack, again)) continue;
+    wrote += 1;
     const plain = !faceReady(pack, hit, region.style, again);
     const plan = letterBubble(region, arabic, { pageWidth: width, pack, kind: plain ? undefined : hit.kind, mood: plain ? 'calm' : hit.mood, force: hit.force, emphasis: hit.emphasis, recipe: hit.recipe });
     const glyph = Number(region.glyphHeight) || (plan?.size ?? 0) * 0.5;
@@ -139,9 +150,14 @@ export function paintLayer(frame, img, state, again = () => {}) {
     // الخطّاط يضع الكلمات واحدة واحدة: قارئ الشاشة يقرأ الجملة كما هي
     text.setAttribute('role', 'img');
     text.setAttribute('aria-label', arabic);
-    covers.append(cover);
-    texts.append(text);
+    layer.later.push([cover, text]);
     layer.drawn.set(region.id, { said, nodes: [cover, text], shown: true, plain });
+  }
+  if (layer.later.length && !(ahead && layer.unfinished)) {
+    // ما رُفع وهو ينتظر دوره (تبدّل نصه) لا يعود
+    const now = layer.later.splice(0).filter(([cover]) => [...layer.drawn.values()].some((d) => d.nodes[0] === cover));
+    covers.append(...now.map(([cover]) => cover));
+    texts.append(...now.map(([, text]) => text));
   }
   return [...layer.drawn.values()].filter((d) => d.shown).length;
 }

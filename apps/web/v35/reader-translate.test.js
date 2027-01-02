@@ -334,3 +334,74 @@ describe('bubbles first', () => {
     tl.destroy();
   });
 });
+
+describe('while you scroll', () => {
+  const state = (over = {}) => ({ hash: 'h', pack: 'murim', width: 800, height: 1200, regions: ['a', 'b'].map((id, i) => ({ id, source: 'HI', status: 'pending', flat: true, box: [10, 10 + i * 100, 200, 60 + i * 100], lines: [[10, 10 + i * 100, 200, 60 + i * 100]], area: [0, i * 100, 220, 80 + i * 100], shape: 'rect' })), arabic: { a: { arabic: 'أهلًا', kind: 'speech' }, b: { arabic: 'وسهلًا', kind: 'speech' } }, answered: true, ready: true, ...over });
+  const layer = (seg, i) => seg.slots[i].frame.querySelector('.rd-tl-layer');
+  const words = (seg, i) => layer(seg, i)?.querySelectorAll('.rd-tl-texts > g').length ?? 0;
+  const stage = () => {
+    const on = {};
+    const scroll = { addEventListener: (type, fn) => { on[type] = fn; }, removeEventListener: (type) => { delete on[type]; } };
+    const pages = new Map();
+    const motion = [];
+    const line = { pages, add: (p) => pages.set(p.index, p), drop() {}, focus() {}, saved: async () => null, motion: (m) => motion.push(m) };
+    const root = Object.assign(node(), { querySelector: (q) => (q === '#rdScroll' ? scroll : null) });
+    const tl = createReaderTranslation({ sync, ref: `ext:w${n}`, title: 'W', root, toast() {}, keyOf: (row) => `ext:w${n}#n:${row.number}`, getImage: async (seg, i) => seg.slots[i].img.src, line });
+    const seg = segment(1, 12);
+    tl.attach(seg);
+    tl.focus(seg, 0, [seg]);
+    let held = null;
+    return { tl, seg, line, motion, on, scrolling: () => { on.scroll(); held = setInterval(() => on.scroll?.(), 20); }, still: () => clearInterval(held) };
+  };
+
+  it('a far page and a finished picture wait until the page stands still; the next page is ready before you reach it', async () => {
+    const s = stage();
+    expect(await until(() => s.line.pages.size === 12)).toBe(true);
+    s.scrolling();
+    expect(s.motion).toEqual([true]);
+    for (const i of [1, 9]) s.line.pages.get(i).on.bubbles(state());
+    s.line.pages.get(0).on.bubbles(state());
+    expect(await until(() => words(s.seg, 0) === 2 && words(s.seg, 1) === 2)).toBe(true);
+    s.line.pages.get(0).on.final({ image: `${FILE}/files/translated-pages/0.webp`, translated: 2, regions: [] });
+    await tick(120);
+    expect([words(s.seg, 9), arabic(s.seg, 0)]).toEqual([0, false]);
+    s.still();
+    expect(await until(() => words(s.seg, 9) === 2 && arabic(s.seg, 0))).toBe(true);
+    expect(s.motion).toEqual([true, false]);
+    s.tl.destroy();
+  });
+
+  it('a page ahead is drawn once, when its Arabic is whole, and a page you reach shows what it has', async () => {
+    const s = stage();
+    expect(await until(() => s.line.pages.size === 12)).toBe(true);
+    const half = state({ arabic: { a: { arabic: 'أهلًا', kind: 'speech' } }, answered: false, ready: false });
+    s.line.pages.get(0).on.bubbles(half);
+    s.line.pages.get(6).on.bubbles(half);
+    expect(await until(() => words(s.seg, 0) === 1)).toBe(true);
+    await tick(60);
+    expect(layer(s.seg, 6)).toBe(null);
+    s.tl.focus(s.seg, 6, [s.seg]);
+    s.seg.current = 6;
+    s.tl.focus(s.seg, 6, [s.seg]);
+    expect(await until(() => words(s.seg, 6) === 1)).toBe(true);
+    s.tl.destroy();
+  });
+});
+
+describe('the page you will open on is read before you open it', () => {
+  it('on this phone only: nothing is sent, a saved page is not read, and an Arabic chapter is left alone', async () => {
+    const { prepareReading } = await import('./reader-translate.js');
+    const { chapterKeyOf } = await import('./reading.js');
+    const read = [];
+    globalThis.Capacitor.Plugins.Translation.quickPage = async (a) => { read.push([a.path, a.chapterKey, a.pageIndex]); return { regions: [] }; };
+    const row = { lang: 'en', sourceId: 'src', number: 4, chapter: { url: '/c4' } };
+    const page = (over = {}) => prepareReading({ ref: `ext:w${n}`, row, index: 7, pageCount: 20, src: `${FILE}/data/7.jpg`, line: { saved: async () => null }, ...over });
+    expect(await page()).toBe(true);
+    expect(read).toEqual([['/data/7.jpg', chapterKeyOf(`ext:w${n}`, row), 7]]); // بمفتاح الفصل نفسه في القارئ، فدوره يعرف مكانه
+    expect(await page({ row: { ...row, lang: 'ar' } })).toBe(false);
+    expect(await page({ line: { saved: async () => ({ bubbles: {} }) } })).toBe(false);
+    writeTranslateSettings({ enabled: false });
+    expect(await page()).toBe(false);
+    expect([read.length, calls.luna.length]).toEqual([1, 0]);
+  });
+});

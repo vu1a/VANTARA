@@ -14,16 +14,19 @@
  */
 
 import { chapterLang } from './works.js';
-import { TRANSLATE_ERRORS, forgetPage } from '../lib/translate.js';
+import { chapterKeyOf } from './reading.js';
+import { runtimeCapacity } from '../lib/runtime-capacity.js';
+import { TRANSLATE_ERRORS, expectAsking, forgetPage } from '../lib/translate.js';
 import { packId } from '../lib/lettering.js';
 import { choosePack, chosenPack, forcedPack, onTranslateSettings, packOf, readTranslateSettings, setTranslationLocked } from '../lib/translate-settings.js';
 import { supports } from '../lib/capabilities.js';
 import { hasJob } from '../lib/translate-jobs.js';
 import { pageLine } from '../lib/translate-line.js';
-import { downloadModels, focusPage, formatBytes, modelsStatus, nativeTranslationAvailable, quickEyesAvailable, warmUp } from '../lib/translation-native.js';
-import { hiddenIn, layerOf, markText, paintLayer, removeLayer, unmark, warmLetters } from './reader-bubbles.js';
+import { downloadModels, focusPage, formatBytes, frameReport, modelsStatus, nativePathFromSrc, nativeTranslationAvailable, quickEyesAvailable, quickPage, stagedPathFromSrc, tellMotion, warmUp } from '../lib/translation-native.js';
+import { hiddenIn, layerOf, markText, paintLayer, removeLayer, unfinished, unmark, warmLetters } from './reader-bubbles.js';
 import { askedLang, isForeignRow, learnOnce } from '../lib/translate-learn.js';
-import { recordPerf } from '../lib/translate-perf.js';
+import { holdPerf, recordPerf } from '../lib/translate-perf.js';
+import { createMotionSense } from './reader-motion.js';
 
 /** إعادة الصفحة بعد فشل عابر. */
 const RETRY_DELAYS_MS = [3_000, 10_000, 30_000, 90_000];
@@ -98,6 +101,19 @@ export function setTranslation(ref, on) {
   } else if (on) sessionWorks.add(ref);
   else sessionWorks.delete(ref);
 }
+
+/**
+ * الصفحة التي ستفتح عليها، وأنت ما زلت في صفحة العمل: الجهاز يقرؤها الآن ويحفظ قراءته، فلا يبقى بعد الضغطة إلا سؤال Luna. لا شيء يُرسل ولا
+ * يُدفع (قرار المالك: لا تجهيز مدفوع لفصل لم يُطلب). صفحة محفوظ عربيها لا تُقرأ.
+ */
+export async function prepareReading({ ref, row, index, pageCount, src, line = pageLine() }) {
+  if (!needsTranslation(row) || !translationOn(ref) || runtimeCapacity.heat() > 1) return false;
+  const chapterKey = chapterKeyOf(ref, row);
+  const path = nativePathFromSrc(src) ?? await stagedPathFromSrc(src);
+  if (!path || await line.saved({ seriesRef: ref, sourceId: row.sourceId, chapterKey, pageIndex: index, pageCount, edition: editionOf(row) })) return false;
+  return Boolean(await quickPage({ path, chapterKey, pageIndex: index, priority: 'high', thumbnail: false, part: true }));
+}
+const editionOf = (row) => (row.chapter?.url ? String(row.chapter.url) : null);
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -188,7 +204,7 @@ export function createReaderTranslation(deps) {
 
   /** فصول لها صفحات في الطابور. ما خرج منها من القارئ (قفزة لفصل بعيد، مصدر آخر) تخرج صفحاته: لا تُدفع ترجمة ما لن تقرأه. */
   const queued = new Set();
-  const edition = (row) => (row.chapter?.url ? String(row.chapter.url) : null);
+  const edition = editionOf;
   const queuePrefix = (seg) => `${keyOf(seg.row)}|${seg.row.sourceId}|${edition(seg.row) ?? ''}#`;
   function leave(seg) {
     queued.delete(seg);
@@ -201,9 +217,17 @@ export function createReaderTranslation(deps) {
     line.drop((key) => key.startsWith(prefix));
   }
 
+  /** فصل يُفتح الآن، وقائمة صفحاته لم تصل: المحرك والاتصال يجهزان وهي في الطريق. */
+  function expect(row) {
+    if (!needsTranslation(row) || !isOn()) return;
+    warmUp();
+    expectAsking();
+    if (nativeTranslationAvailable() && modelsKnown === null) void askModels().catch(() => {}); // الفشل يقوله من ينتظره
+  }
+
   function attach(seg) {
     if (!needsTranslation(seg.row)) return;
-    if (isOn()) warmUp(); // قائمة الصفحات وصلت وصورها في الطريق
+    expect(seg.row);
     seg.tl = { results: new Map(), bubbles: new Map(), hidden: new Set(), extra: new Map(), queued: false, failed: new Set(), tries: new Map() };
   }
 
@@ -211,7 +235,7 @@ export function createReaderTranslation(deps) {
   const pageReady = (seg, index) => translationReady(seg.tl.results.get(index)) || Boolean(seg.tl.bubbles.get(index)?.ready && !seg.tl.hidden.has(index));
   const near = (seg, index) => seg === currentSeg && Math.abs(index - (currentSeg.current ?? 0)) <= 3;
 
-  function paint(seg, index) {
+  function paint(seg, index, until = Infinity) {
     const result = seg.tl?.results.get(index);
     const slot = seg.slots[index];
     const img = slot?.frame.querySelector(':scope > img');
@@ -223,7 +247,8 @@ export function createReaderTranslation(deps) {
       if (img.classList.contains('rd-page--translated')) swapPageImage(img, null, false);
       // الغطاء يُقرأ من بكسلات الصفحة: صورة لم تُحمّل بعد لا يُعرف داخل فقاعاتها
       if (!img.complete) return void img.addEventListener('load', () => paintSoon(seg, index), { once: true });
-      paintLayer(slot.frame, img, state, () => paintSoon(seg, index));
+      paintLayer(slot.frame, img, state, () => paintSoon(seg, index), until, far({ seg, index }) > (sense.moving ? 0 : 1));
+      if (unfinished(slot.frame)) return void paintSoon(seg, index);
       if (!hiddenIn(slot.frame)) seg.tl.hidden.delete(index);
       else if (!seg.tl.hidden.has(index)) { seg.tl.hidden.add(index); line.needsFinal?.(state.hash); }
       return;
@@ -258,25 +283,43 @@ export function createReaderTranslation(deps) {
     try { await probe.decode(); } catch { /* مفقودة أو تالفة: التبديل نفسه يكشفها ويرجع للأصل */ }
   }
 
-  /** رسم الطبقات بدفعات قصيرة: وصول ست صفحات معًا من Luna لا يأخذ إطارًا من التمرير. الأقرب إليك أولًا. */
+  /**
+   * رسم الطبقات بدفعات قصيرة، الأقرب إليك أولًا. وأنت تلف: ما اقترب من الشاشة وحده وبنصيب أقل، والبعيد حين تقف. الصورة النهائية كذلك: تبديل صورة
+   * أمامك رفعُها كلها إلى الشاشة في إطار واحد.
+   */
   const toPaint = new Map();
   let painting = false;
   const frameOf = globalThis.requestAnimationFrame ?? ((fn) => setTimeout(fn, 16));
+  const mayPaint = (item) => {
+    const state = item.seg.tl?.bubbles.get(item.index);
+    const final = item.seg.tl?.results.has(item.index);
+    const away = far(item);
+    // ليست أمامك وعربيها يصل فقاعة فقاعة: تُرسم مرة حين يكتمل، لا سبع مرات
+    if (!final && away > (sense.moving ? 0 : 1) && state && !state.ready && !state.answered) return false;
+    return !sense.moving || (away <= 2 && !(final && state?.ready));
+  };
   function paintSoon(seg, index) {
-    toPaint.set(`${queuePrefix(seg)}${index}`, { seg, index });
-    if (painting) return;
+    const key = `${queuePrefix(seg)}${index}`;
+    if (!toPaint.has(key)) toPaint.set(key, { seg, index });
+    paintNext();
+  }
+  function paintNext() {
+    if (painting || ![...toPaint.values()].some(mayPaint)) return;
     painting = true;
     frameOf(function flush() {
-      const until = performance.now() + 5;
-      const order = [...toPaint].sort(([, a], [, b]) => far(a) - far(b));
+      const until = performance.now() + (sense.moving ? 2 : 5);
+      const order = [...toPaint].filter(([, item]) => mayPaint(item)).sort(([, a], [, b]) => far(a) - far(b));
       for (const [key, item] of order) {
         toPaint.delete(key);
-        if (!stopped && item.seg.tl && !item.seg.tl.left) paint(item.seg, item.index);
+        if (!stopped && item.seg.tl && !item.seg.tl.left) paint(item.seg, item.index, until);
         if (performance.now() > until) break;
       }
-      if (toPaint.size) frameOf(flush); else painting = false;
+      painting = false;
+      paintNext();
     });
   }
+  /** هل تلف الآن؟ يعرفها الخط (لا رسم ثقيل يبدأ)، والجهاز (كشف واحد، والثقيل ينتظر)، والسجل (لا يُكتب). */
+  const sense = createMotionSense({ scroll: root.querySelector?.('#rdScroll') ?? null, onChange: (moving) => { line.motion?.(moving); holdPerf(moving); if (!moving) paintNext(); }, tell: tellMotion });
   const far = ({ seg, index }) => (seg === currentSeg ? 0 : 10_000) + Math.abs(index - (seg.current ?? 0));
 
   /** صفحة استنفدت محاولاتها: تقول ذلك في مكانها، وفيها زرّ إعادة. لا دوران ولا صمت. */
@@ -385,7 +428,7 @@ export function createReaderTranslation(deps) {
           seg.tl.extra.delete(index);
           seg.tl.failed.delete(index);
           clearFailed(seg, index);
-          paint(seg, index);
+          paintSoon(seg, index);
           settle();
         }),
         fail: live((code) => failed(seg, index, code)),
@@ -471,6 +514,7 @@ export function createReaderTranslation(deps) {
     // ثبّت focus native/JS على أول صفحة: ترتيب التنفيذ لا يقفز مع التمرير.
     const at = Math.max(0, Math.min(seg.slots.length - 1, Number(index) || 0));
     line.focus(keyOf(seg.row), at, ranks);
+    paintNext(); // ما انتظر لأنه بعيد صار أمامك
     focusPage(keyOf(seg.row), at, seg.slots.length);
     if (!isOn()) { stall.stop(); return; }
     if (seg.tl && !disabledReason) stall.view({ chapterKey: keyOf(seg.row), pageIndex: at, runId, ready: pageReady(seg, at) || seg.tl.failed.has(at) });
@@ -494,12 +538,14 @@ export function createReaderTranslation(deps) {
   // ── ملفات الترجمة على الجهاز ──
 
   let modelsKnown = null; // null = لم نسأل بعد؛ true/false
+  let asking = null;
+  const askModels = () => (asking ??= modelsStatus().then((s) => { if (s.installed) modelsKnown = true; return s; }));
   let postponed = false; // قال «لاحقًا»: لا تعود البطاقة مع كل صفحة. تعود حين يشغّل الترجمة بنفسه أو يفتح القارئ من جديد
   function ensureModelsOrOffer() {
     if (!nativeTranslationAvailable()) return true;
     if (modelsKnown === true) return true;
     if (modelsKnown === null) {
-      void modelsStatus().then((s) => {
+      void askModels().then((s) => {
         modelsKnown = Boolean(s.installed);
         if (modelsKnown) applyState();
         else void offerModels(s);
@@ -518,6 +564,7 @@ export function createReaderTranslation(deps) {
       modelsKnown = true;
       return;
     }
+    root.classList.add('rd--gated');
     modelsCard = el('div', 'rd-tl-gate');
     modelsCard.setAttribute('role', 'dialog');
     const card = el('div', 'rd-tl-card');
@@ -559,6 +606,7 @@ export function createReaderTranslation(deps) {
     root.append(modelsCard);
   }
   function closeModels() {
+    root.classList.remove('rd--gated');
     modelsCard?.remove();
     modelsCard = null;
   }
@@ -644,6 +692,9 @@ export function createReaderTranslation(deps) {
 
   function destroy() {
     stopped = true;
+    // إطارات هذه الجلسة تبقى في السجل ولو أُغلق التطبيق قبل نسخ التقرير
+    if (isOn()) void frameReport().then((frames) => { if (frames?.strokes) recordPerf({ at: Date.now(), from: 'frames', runId, frames }); });
+    sense.stop();
     stall.stop();
     unsubscribe();
     closeModels();
@@ -653,5 +704,5 @@ export function createReaderTranslation(deps) {
     // التفعيل واختيار ذكية/سريعة يبقيان حتى تخرج من صفحة العمل (`endWorkSession`)، لا من الفصل
   }
 
-  return { attach, onImage, enqueue, focus, hold, toggle, start, speed: () => speedOf(ref), pack: () => packId(packOf(ref)), setPack, destroy, needs: needsTranslation, isOn, enabled };
+  return { attach, expect, onImage, enqueue, focus, hold, toggle, start, speed: () => speedOf(ref), pack: () => packId(packOf(ref)), setPack, destroy, needs: needsTranslation, isOn, enabled };
 }

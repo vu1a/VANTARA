@@ -28,7 +28,10 @@ export function createReaderToolbar($ctx) {
   }
 
   function setChrome(on) {
-    readerTogetherSection().state.chrome = on;
+    const { state } = readerTogetherSection();
+    const scroll = on && !state.chrome ? $ctx.root.querySelector('#rdScroll') : null;
+    if (scroll) state.shownAt = settings.mode === 'paged' ? scroll.scrollLeft : scroll.scrollTop;
+    state.chrome = on;
     $ctx.root.classList.toggle('rd--chrome', on || readerTogetherSection().state.frameMode);
   }
 

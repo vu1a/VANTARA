@@ -28,13 +28,13 @@ import { PRIORITY, chapterLabel, chapterSequence, createScheduler, createActiveC
 import { MAX_FRAME_PAGES } from '../lib/frame.js';
 import { createFollower } from '../lib/together/follow.js';
 import { clampPan, clampSides, isDoubleTap, zoomAround } from './reader-zoom.js';
-import { createReaderTranslation } from './reader-translate.js';
+import { createReaderTranslation, prepareReading } from './reader-translate.js';
 import { createTapRecognizer, createScrollIntent } from './tap-gesture.js';
 import { diagnosticsUi } from '../lib/diagnostics-ui.js';
 import { createStallRecorder } from './reader-stalls.js';
 import { createReaderTogether } from './reader/together.js';
 import { createReaderToolbar } from './reader/toolbar.js';
-import { createReaderChapter } from './reader/chapter.js';
+import { createReaderChapter, positionsIn, positionsKey, resumePage } from './reader/chapter.js';
 import { createReaderScroll } from './reader/scroll-progress.js';
 import { createReaderTouch } from './reader/touch.js';
 import { createReaderZoom } from './reader/zoom.js';
@@ -105,15 +105,19 @@ function sharedPages(engine, row) {
 
 /**
  * يسبق ضغطتك: صفحة العمل تجهّز الفصل الذي ستفتحه (قائمة صفحاته وأول صوره)
- * وأنت تقرأ النبذة، فيفتح القارئ على صورٍ جاهزة.
+ * وأنت تقرأ النبذة، فيفتح القارئ على صورٍ جاهزة. من الصفحة التي ستكمل منها، لا من أول الفصل دائمًا (`reading`: ‏{ sync, ref }).
+ * وفصل يُترجم: أول صفحتين تُقرآن على الجهاز أيضًا، فلا يبقى بعد الضغطة إلا سؤال Luna. لا نداء مدفوع هنا.
  */
-export function warmChapter(engine, row, images = 3) {
+export function warmChapter(engine, row, images = 3, reading = null) {
   if (!row?.chapter || !engine?.pages) return;
   const sch = ensureScheduler(engine);
   sharedPages(engine, row)
     .then((pages) => {
-      for (let i = 0; i < Math.min(images, pages.length); i++) {
-        void sch.request(imageKey(row, i), { sourceId: row.sourceId, page: pages[i] }, PRIORITY.NEXT_CHAPTER).catch(() => {});
+      const { sync, ref } = reading ?? {};
+      const start = reading ? resumePage({ positions: positionsIn(positionsKey(sync.user?.userId)), sync, ref, key: chapterKeyOf(ref, row), sourceId: row.sourceId, pageCount: pages.length }) : 0;
+      for (let i = start; i < Math.min(start + images, pages.length); i++) {
+        void sch.request(imageKey(row, i), { sourceId: row.sourceId, page: pages[i] }, PRIORITY.NEXT_CHAPTER)
+          .then((src) => { if (reading && i < start + 2) return prepareReading({ ref, row, index: i, pageCount: pages.length, src }); }).catch(() => {});
       }
     })
     .catch(() => {});
@@ -414,7 +418,7 @@ export function openSmartReader(deps, ctx) {
     imageOf: (row, index, page) => scheduler.request(imageKey(row, index), { sourceId: row.sourceId, page }, PRIORITY.NEXT_CHAPTER),
   });
   // ‹2› reader/chapter.js: declarations that were here moved with the section above
-  const POS_KEY = `vantara.reader.positions.${encodeURIComponent(readingUser ?? '')}`;
+  const POS_KEY = positionsKey(readingUser);
   // ‹3› reader/chapter.js: declarations that were here moved with the section above
 
   /** فتحٌ من الصفر: أول فصل، أو قفزة (الفصل السابق من الشريط، مصدر آخر، إعادة المحاولة). */
@@ -435,6 +439,7 @@ export function openSmartReader(deps, ctx) {
     tickActive();
     exitFrameMode();
     announce(row);
+    tl.expect?.(row);
     scroll.replaceChildren(loadingBlock());
     scroll.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 
@@ -639,13 +644,17 @@ export function openSmartReader(deps, ctx) {
   scroll.addEventListener('pointerup', (e) => taps.up(pointer(e)));
   scroll.addEventListener('pointercancel', (e) => taps.cancel(pointer(e)));
   // ‹2› reader/touch.js: declarations that were here moved with the section above
+  /** null: الأدوات مخفية، وحين تظهر يُحسب من موضع ظهورها (`shownAt`، toolbar.js). */
   let lastScrollY = 0;
   scroll.addEventListener(
     'scroll',
     () => {
+      // الأدوات مخفية في أغلب القراءة: قراءة الموضع مع كل إطار تجبر المتصفح على حساب الصفحة كلها قبل رسمها، وكانت أثقل ما في اللف
+      if (!readerTogetherSection().state.chrome) { lastScrollY = null; return; }
       const y = settings.mode === 'paged' ? scroll.scrollLeft : scroll.scrollTop;
       // التمرير يُخفي الشريط: القراءة لا تتوقف لتغلقه. إلا التمرير الذي يحدثه سحب دائرة شريط الصفحات (وما يصل
       // منه بعد رفع الإصبع): الأدوات تبقى ظاهرة حتى ينتهي السحب (ملاحظة المالك، 10 نوفمبر)
+      lastScrollY ??= readerTogetherSection().state.shownAt ?? y;
       if (scrubbing || performance.now() < scrubQuietUntil) { lastScrollY = y; return; }
       if (intent.user && readerTogetherSection().state.chrome && !readerTogetherSection().state.frameMode && Math.abs(y - lastScrollY) > 24) setChrome(false);
       lastScrollY = y;

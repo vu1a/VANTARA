@@ -10,7 +10,8 @@ import { openTranslatedChapter } from '../apk-journeys/translate-stage.mjs';
 
 const { chromium } = await import(process.env.VANTARA_PLAYWRIGHT_MODULE || 'playwright');
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : process.argv[i + 1]; };
-const WEB = path.resolve(import.meta.dirname, '../../apps/web');
+// QA_WEB: مجلد apps/web من شجرة أخرى (نسخة قديمة) لمقارنة قبل/بعد بالأداة نفسها
+const WEB = process.env.QA_WEB ?? path.resolve(import.meta.dirname, '../../apps/web');
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ttf': 'font/ttf' };
 const PAGES = arg('pages', null);
 const index = await readFile(path.join(WEB, 'index.html'), 'utf8');

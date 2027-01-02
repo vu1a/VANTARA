@@ -50,6 +50,8 @@
   object-fit: contain;
   animation: v35-fade 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+/* وُضعت وهي بعيدة عن الشاشة: لا ظهور يُحرَّك، ولا طبقة رسم لها وهي تقترب وأنت تلف */
+.v35 .rd-page > img.rd-page--ahead { animation: none; }
 .v35 .rd-page .skeleton {
   background: linear-gradient(100deg, var(--surface-1) 30%, var(--surface-2) 50%, var(--surface-1) 70%);
   background-size: 300% 100%;
@@ -793,6 +795,8 @@
 .v35.rd--scrubbing .rd-knob { transform: scale(1.25); }
 .v35.rd--scrubbing .rd-knob em { opacity: 1; }
 .v35.rd--scrubbing .rd-scrub > i, .v35.rd--scrubbing .rd-knob { transition: none; }
+/* الشريط مخفي وأنت تقرأ، وتعبئته كانت تتحرك بعرضها ثلث ثانية مع كل صفحة: تخطيط جديد في كل إطار من اللف لشيء لا يُرى */
+.v35.rd:not(.rd--chrome) .rd-scrub > i { transition: none; }
 
 /* فصل محمّل على الجهاز في قائمة الفصول */
 .v35 .rd-chapter-local { display: inline-flex; color: var(--accent-text); margin-inline-start: var(--sp-6); flex: none; }
@@ -829,4 +833,5 @@
 
 /* شاشة «نجهّز الفصل بالعربي» كانت تغطي زر الرجوع ولا تُظهر الأدوات: الشريط العلوي يبقى فوقها دائمًا */
 .v35 .rd-tl-gate { z-index: 4; }
-.v35:has(> .rd-tl-gate) > .rd-top { transform: none; opacity: 1; pointer-events: auto; }
+/* صنف لا :has(): كانت كل فقاعة عربية تُضاف إلى صفحة تعيد حساب الشريط العلوي وأزراره كلها */
+.v35.rd--gated > .rd-top { transform: none; opacity: 1; pointer-events: auto; }

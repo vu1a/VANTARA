@@ -15,6 +15,25 @@ const CLOCKS_MS = 60_000;
 export const readElsewhere = (local, account) =>
   (account?.ratio ?? 0) > (local?.ratio ?? 0) + 0.02 && (Number(account?.updated_at) || 0) > (Number(local?.at) || 0) + CLOCKS_MS;
 
+/**
+ * صفحة يُكمَل منها هذا الفصل، أو 0. القارئ يفتح عليها، وصفحة العمل تجهّزها قبل الضغطة: كلاهما من هنا، فلا تُجهَّز صفحة ويُفتح على غيرها.
+ */
+export function resumePage({ positions, sync, ref, key, sourceId, pageCount }) {
+  // بكل مراجع العمل (المرحلة 1، RD6): موضع حُفظ قبل تغيّر مفتاح البطاقة لا يضيع
+  const local = positionFor(positions, ref, key), account = progressFor(sync, ref, key);
+  if (local && !readElsewhere(local, account) && local.sourceId === sourceId && local.pages === pageCount) {
+    return local.ratio >= 0.98 ? 0 : Math.min(pageCount - 1, Math.max(0, Math.floor(local.page)));
+  }
+  // والمفتاح القديم للفصل العشري (ذيل Float قبل #323 U-28)
+  const saved = account;
+  if (!saved || (saved.ratio ?? 0) >= 0.98 || !(saved.ratio > 0)) return 0;
+  return Math.min(pageCount - 1, Math.max(0, Math.floor(saved.ratio * pageCount) - 1));
+}
+export const positionsKey = (userId) => `vantara.reader.positions.${encodeURIComponent(userId ?? '')}`;
+export function positionsIn(key) {
+  try { return JSON.parse(localStorage.getItem(key) ?? '{}') ?? {}; } catch { return {}; }
+}
+
 export function createReaderChapter($ctx) {
   const { MAX_CACHED_IMAGES, chapterId, closeSheet, ctx, deps, el, engine, exit, imageKey, labelOf, nextOf, openChapter, openSheet, openSourceSheet, otherSources, reach, readerTogetherSection, ref, reportScroll, scheduler, scrollToFrame, sequence, settings, sharedPages, sheetItem, sync, tickActive, toast } = $ctx;
   // live: POS_KEY, autoAlternates, fingerDown, followResize, keyOf, nativeAnchoring, observer, q, root, scroll, segSeq, settleTimer, stallRecorder, tl
@@ -101,25 +120,12 @@ export function createReaderChapter($ctx) {
    * ما قُرئ. فصلٌ أنهيته يبدأ من أوله.
    */
   function savedPage(row, pageCount) {
-    const key = $ctx.keyOf(row);
-    // بكل مراجع العمل (المرحلة 1، RD6): موضع حُفظ قبل تغيّر مفتاح البطاقة لا يضيع
-    const local = positionFor(readPositions(), ref, key), account = progressFor(sync, ref, key);
-    if (local && !readElsewhere(local, account) && local.sourceId === row.sourceId && local.pages === pageCount) {
-      return local.ratio >= 0.98 ? 0 : Math.min(pageCount - 1, Math.max(0, Math.floor(local.page)));
-    }
-    // والمفتاح القديم للفصل العشري (ذيل Float قبل #323 U-28)
-    const saved = account;
-    if (!saved || (saved.ratio ?? 0) >= 0.98 || !(saved.ratio > 0)) return 0;
-    return Math.min(pageCount - 1, Math.max(0, Math.floor(saved.ratio * pageCount) - 1));
+    return resumePage({ positions: readPositions(), sync, ref, key: $ctx.keyOf(row), sourceId: row.sourceId, pageCount });
   }
 
   // ‹3› stateful statements in between stay in reader.js
   function readPositions() {
-    try {
-      return JSON.parse(localStorage.getItem($ctx.POS_KEY) ?? '{}') ?? {};
-    } catch {
-      return {};
-    }
+    return positionsIn($ctx.POS_KEY);
   }
 
   // يُكتب الموضع حين يتغير فقط، ووقت القراءة (pageMs) كل 30 ثانية على الأكثر (#323 U-08): المؤقت كل 5 ثوانٍ
@@ -528,6 +534,8 @@ export function createReaderChapter($ctx) {
       });
     }
     const decodeMs = performance.now() - decodeFrom;
+    const at = readerTogetherSection().state;
+    if (String(at.seg?.id) !== slot.frame.dataset?.seg || Math.abs(Number(slot.frame.dataset.index) - (at.seg?.current ?? 0)) > 1) img.classList?.add('rd-page--ahead');
     await holdReadingPlace(slot.frame, () => {
       if (img.naturalWidth && img.naturalHeight) {
         slot.frame.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
