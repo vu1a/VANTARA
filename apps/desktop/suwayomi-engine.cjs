@@ -21,7 +21,9 @@ const CHAPTER_FIELDS = 'id url name uploadDate chapterNumber scanlator sourceOrd
 
 const arabic = (message, code) => Object.assign(new Error(message), code ? { code } : {});
 /** خطأ مصدر بالعربية: كود الإضافة الذي لا يعمل في المحرك يُسمّى كذلك، وغيره بسببه. */
-const sourceFailure = (message) => (/VerifyError|IncompatibleClassChangeError|NoSuchMethodError|NoClassDefFoundError|AbstractMethodError/.test(String(message))
+// «Stub!»: دالة أندرويد بلا جسم في المحرك. ثلاث إضافات عربية (MangaTek وProComic وKawiiManga) ترسم الفصل في نافذة WebView مخفية لا يملكها
+// الكمبيوتر (فُحصت 65 إضافة عربية، 2 يناير 2027): كان اسم الخطأ يظهر للمالك كما هو
+const sourceFailure = (message) => (/\bStub!|VerifyError|IncompatibleClassChangeError|NoSuchMethodError|NoClassDefFoundError|AbstractMethodError/.test(String(message))
   ? arabic('هذا المصدر لا يعمل في محرك ويندوز بعد (كود إضافته لا يتوافق معه)؛ يعمل في تطبيق الجوال', 'ENGINE_VERIFY')
   // جسر Cloudflare (cf-bridge.cjs) يرد 409 حين يطلب الموقع إنسانًا؛ والمحرك يقول «bypass» حين لا يصل كوكي التحقق
   : /HTTP error 409\b|CloudflareBypassException|Cloudflare bypass/.test(String(message))

@@ -1,12 +1,15 @@
 import { glyph, glyphNode } from './icons.js';
 import { publicUrl } from "../addons/manifest.js";
+import { sourceWords } from "../lib/source-words.js";
 import { isSourceChallenge, onSourceVerified, verificationCovers } from "../lib/source-verification.js";
 import { pulseView } from "../addons/source-pulse.js";
 import { adultManga, ecchiManga } from "../lib/adult-filter.js";
 import { isNudeWork } from "../lib/nudity-gate.js";
 import { nativeCover } from "./covers.js";
+import { isEngineCover } from "../lib/manga-cover.js";
 import { imageLoadingNode, imageFallbackNode } from "./image-loading.js";
 import { identityKind, knownSourceIdentity, resolveSourceIdentity } from "./source-identity.js";
+
 
 /** اسم القسم في شريط الصفحة: VANTARA Anime / Cinema / Manga (طلب المالك). */
 export const SECTION_BRAND = { manga: "VANTARA Manga", anime: "VANTARA Anime", cinema: "VANTARA Cinema" };
@@ -502,7 +505,8 @@ export function renderSourceMode({
           art.append(imageLoadingNode());
           try {
             const img = node("img", "poster");
-            const url = publicUrl(image).href;
+            // على الكمبيوتر يأتي الغلاف من محرك المانجا على الجهاز نفسه، لا من رابط في الإنترنت: كان يُرفض فتبقى كل أغلفة المصدر «—»
+            const url = isEngineCover(image) ? image : publicUrl(image).href;
             img.alt = "";
             img.loading = "lazy";
             img.referrerPolicy = "no-referrer";
@@ -621,7 +625,7 @@ export function renderSourceMode({
           },
         );
         if (replay) throw error;
-        const text = String(error.message ?? "تعذر جلب المصدر").replace(/https?:\/\/[^\s]+/gi, "[رابط الخدمة]");
+        const text = sourceWords(error);
         paintStatus();
         if (challenge) {
           const box = node("div", "addon-source-error");

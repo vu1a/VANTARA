@@ -25,7 +25,12 @@ export function coverRank(sourceId) {
 /** مرتبة غلاف محسوم (lib/art.js). غلاف لا يُعرف مصدره لا يُستبدل: أعلى من الكل. */
 export const artRank = (d) => (coverTier({ url: d?.cover }) ? OFFICIAL : d?.sid ? coverRank(d.sid) : -1);
 
-const isUrl = (u) => typeof u === 'string' && /^(https?:)?\/\//.test(u.trim());
+/**
+ * غلاف من محرك المانجا على الكمبيوتر (apps/desktop/suwayomi-engine.cjs، mediaPath): المحرك لا يعطي رابط الموقع، بل عنوانًا على الجهاز نفسه.
+ * كانت قواعد الأغلفة تشترط رابط ويب، فلا غلاف من مصدر يظهر على الكمبيوتر (المالك، 2 يناير 2027). لا يُرسل لجهاز آخر: الخادم يقبل https وحده.
+ */
+export const isEngineCover = (u) => typeof u === 'string' && /^vantara-engine:\/\/suwayomi\/manga\/\d{1,9}\/thumbnail$/.test(u);
+const isUrl = (u) => typeof u === 'string' && (/^(https?:)?\/\//.test(u.trim()) || isEngineCover(u));
 
 /** 0 = مصدر، 1 = AniList رسمي، 2 = MangaDex رسمي. */
 export function coverTier(c) {
@@ -37,6 +42,7 @@ export function coverTier(c) {
 
 /** درجة جودة تقديرية من الرابط (الأكبر أفضل). لا شبكة. */
 export function coverQuality(url) {
+  if (isEngineCover(url)) return 2; // صورة الموقع كاملة، واسم «thumbnail» من المحرك لا من حجمها
   const u = String(url ?? '').toLowerCase();
   if (/\/cover\/large\//.test(u)) return 3; // AniList extraLarge
   if (/\/cover\/medium\//.test(u)) return 2; // AniList large

@@ -17,7 +17,7 @@ import engine from '../lib/extension-engine.js';
 import { outcomeOf, reportSource } from '../lib/source-report.js';
 import { normalizeTitle } from '../lib/catalog.js';
 import { isOfficialArt } from '../lib/art.js';
-import { artRank, coverRank } from '../lib/manga-cover.js';
+import { artRank, coverRank, isEngineCover } from '../lib/manga-cover.js';
 
 const INDEX_KEY = 'vantara.covers.v1';
 const MAX_INDEX = 3000;
@@ -115,6 +115,8 @@ const inflight = new Map();
  * ومفتاحها الرابط وحده، فرابط واحد من مصدرين بترويسات مختلفة يأخذ نتيجة الأول).
  */
 export function nativeCover(url, sourceId, { patient = false, timeoutMs = 0, section = 'manga', urgent = false } = {}) {
+  // على الكمبيوتر المحرك نفسه يقدّم الصورة بعنوانها: لا تنزيل ولا فهرس (رقمه من قاعدة المحرك على هذا الجهاز)
+  if (isEngineCover(url)) return Promise.resolve(url);
   if (typeof url !== 'string' || !url || !/^https?:\/\//i.test(url)) return Promise.resolve(null);
   if (!engine.isAvailable()) return Promise.resolve(null);
   if (Object.hasOwn(index, url) && index[url]) return Promise.resolve(index[url]);

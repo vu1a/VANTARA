@@ -131,6 +131,23 @@ it("loads native manga covers through the source session and renders the saved f
   view.close();
 });
 
+it("الكمبيوتر: غلاف يأتي من محرك الجهاز نفسه يُعرض، وعنوان من خارج شكله يُرفض", async () => {
+  globalThis.document = parseHTML("<html><body></body></html>").document;
+  const sourceId = "eu.kanade.tachiyomi.extension.ar.mangaswat#7657007209499352344", url = "vantara-engine://suwayomi/manga/42/thumbnail";
+  const cover = vi.fn(async ({ url: at }) => ({ path: at }));
+  vi.stubGlobal("Capacitor", { Plugins: { ExtensionEngine: { cover } }, convertFileSrc: path => path });
+  const view = renderSourceMode({
+    addon: { name: "Native manga", protocol: "native", sourceId, capabilities: ["home"], contentTypes: ["manga"] },
+    adapter: { home: async () => ({ items: [{ url: "a", title: "Work", thumbnailUrl: url }, { url: "b", title: "Other", thumbnailUrl: "vantara-engine://suwayomi/api/graphql" }] }) },
+  });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const arts = [...view.querySelectorAll(".up-art")];
+  expect(arts[0].querySelector("img")?.getAttribute("src")).toBe(url);
+  expect(arts[1].querySelector("img")).toBeNull();
+  expect(cover).not.toHaveBeenCalled(); // المحرك يقدّمها بعنوانها
+  view.close();
+});
+
 it("does not retry protected native covers as unauthenticated WebView image requests", async () => {
   globalThis.document = parseHTML("<html><body></body></html>").document;
   vi.stubGlobal("Capacitor", { Plugins: { ExtensionEngine: { cover: async () => { throw new Error("verification required"); } } } });

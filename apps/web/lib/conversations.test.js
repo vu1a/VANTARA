@@ -287,6 +287,41 @@ describe('ما يُرسل لشخص يبقى بينكما', () => {
   });
 });
 
+/** ما تفعله الواجهة حين تفتح غرفة: صف الدعوة في الخادم (lib/together)، ومن ورقة الغرفة في المحادثات رسالة في المحادثة أيضًا. */
+describe('دعوة «معًا» في مكان من دُعي (المالك، 2 يناير 2027: «أرسل دعوة في الخاص لشخص تروح للجروب»)', () => {
+  const media = { kind: 'anime', title: 'العمالقة', seriesRef: 'anime:16498', cover: 'c' };
+  const invite = (p, code, invitees) => p.sync.enqueue('together.invite', { code, invitees, mode: 'sync', media });
+  const roomsIn = (p, conv) => p.store.messages(conv).filter((m) => m.type === 'together');
+  it('من المشغّل أو صفحة العمل لشخص: في محادثتكما عند الاثنين، ولا أثر لها في المجموعة ولا في سطرها', async () => {
+    const { A, B, a, b, conv } = await pair();
+    invite(A, 'AB2CD3', [b]);
+    await round(A, B);
+    for (const [p, other] of [[A, b], [B, a]]) {
+      expect(roomsIn(p, 'server')).toEqual([]);
+      expect(roomsIn(p, conv)).toMatchObject([{ from: a, conv, work: { title: 'العمالقة' }, invite: { code: 'AB2CD3' } }]);
+      expect(p.store.conversations()[0]).toMatchObject({ kind: 'server', unread: 0, last: null });
+      expect(p.store.conversations().find((c) => c.with === other).last).toMatchObject({ type: 'together' });
+      expect(p.store.rooms().map((m) => m.conv)).toEqual([conv]);
+      expect(p.store.homeOf(roomsIn(p, conv)[0].id)).toBe(conv);
+    }
+  });
+  it('من المحادثة نفسها: مرة واحدة، وعدد غير المقروء يُصفَّر حين يفتحها', async () => {
+    const { A, B, a, b, conv } = await pair();
+    A.store.postRoom([conv], { code: 'AB2CD4', media, mode: 'sync' }); invite(A, 'AB2CD4', [b]);
+    await round(A, B); await texts(B, conv); await texts(A, conv);
+    for (const p of [A, B]) { expect(roomsIn(p, conv)).toHaveLength(1); expect(roomsIn(p, 'server')).toEqual([]); expect(p.store.rooms()).toHaveLength(1); }
+    expect(B.store.conversations().find((c) => c.with === a).unread).toBe(1);
+    B.store.markRead(conv, Date.now()); await round(B);
+    expect(B.store.conversations().find((c) => c.with === a).unread).toBe(0);
+  });
+  it('للجميع: في المجموعة كما كانت', async () => {
+    const { A, B, conv } = await pair();
+    invite(A, 'AB2CD5', '*');
+    await round(A, B);
+    for (const p of [A, B]) { expect(roomsIn(p, 'server')).toHaveLength(1); expect(roomsIn(p, conv)).toEqual([]); }
+  });
+});
+
 // مراجعة قبل Stable (2 يناير 2027)
 describe('ما يُرسل لشخص: ما لا يجوز أن يقع', () => {
   const work = { ref: 'anime:16498', title: 'العمالقة', cover: 'c', at: { label: 'الحلقة 5', number: 5 } };

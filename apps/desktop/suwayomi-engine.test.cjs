@@ -319,6 +319,10 @@ test('a source failure is an error with its reason, never a silent empty list (V
     return base(p, o);
   };
   await assert.rejects(t.engine.call('popular', { sourceId: `${PKG}#${SRC}`, page: 1 }), (e) => e.code === 'SOURCE_ERROR' && /503/.test(e.message));
+  // إضافة تطلب نافذة WebView أندرويد: لقطة المالك «Stub! java.lang.RuntimeE…»
+  t.fake.runtime.request = async (p, o) => (p === '/api/graphql' && typeof o?.body === 'string' && JSON.parse(o.body).query.includes('fetchSourceManga')
+    ? new Response(JSON.stringify({ data: { fetchSourceManga: null }, errors: [{ message: 'Exception while fetching data (/fetchSourceManga) : Stub! java.lang.RuntimeException: Stub! at android.app.Dialog.<init>(Unknown Source)' }] })) : base(p, o));
+  await assert.rejects(t.engine.call('popular', { sourceId: `${PKG}#${SRC}`, page: 1 }), (e) => e.code === 'ENGINE_VERIFY' && !/Stub|java/.test(e.message));
 });
 
 test('Windows layer: the verified APK is converted and the jar is what reaches the engine; the result is kept for diagnosis', async () => {

@@ -174,10 +174,13 @@ html,
 .v35 #search.page:not(.active):not(.page-out):not(.page-leaving):not(.section-page-layer),
 .v35 .page.is-waiting:not(.active):not(.page-out):not(.page-leaving):not(.section-page-layer) {
   display: block;
-  position: absolute;
+  /* لازمة: صفحة لها موضعها بمعرّفها (#profile) كانت تغلب هذه القاعدة، فتنام في مكانها وتمدّ ما فُتح بعدها شاشةً سوداء كاملة
+   * (بلاغ المالك: «أنزل تحت ينزل لا نهائي»، 2 يناير 2027). */
+  position: absolute !important;
   inset-inline: 0;
   top: 0;
   height: 100vh;
+  min-height: 0;
   overflow: hidden;
   content-visibility: hidden;
   /* تحت كل شيء: صندوقها الموضوع كان فوق الصفحات العادية (الإضافات، الإعدادات، مكتبتي) فيمسك اللمس وهي لا تُرى

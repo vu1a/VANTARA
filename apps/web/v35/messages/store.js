@@ -98,8 +98,9 @@ export function createSyncStore(sync, { engine, publicUrl } = {}) {
     }
     if (it.type === 'rec') return { ...base, type: 'work', to: r.to_id ?? null, onlyUs: Boolean(r.to_id) && privateRec(r), ...said(r.message), work: { ...known(r.series_ref, r.series_title, r.cover_url), at: place(r) }, reactions: reactions('rec', r.id) };
     if (it.type === 'frame') return { ...base, type: 'frame', onlyUs: Boolean(r.to_id) && !r.broadcast && r.to_id !== r.from_id && privateRec(r), to: r.broadcast ? null : r.to_id, ...said(r.message), work: { ...known(null, r.series_title, r.cover_url), at: place(r) }, pages: parse(r.pages_json, []), reactions: reactions('frame', r.id) };
-    const media = parse(r.media_json, {});
-    return { ...base, type: 'together', work: { ref: media.seriesRef ?? null, title: media.title ?? media.label ?? 'عمل', cover: media.cover ?? null, wide: media.backdrop ?? media.banner ?? null, manga: media.kind === 'manga' }, invite: it.row };
+    const media = parse(r.media_json, {}), asked = parse(r.invitees_json, []);
+    // لمن وُجّهت: أشخاص بعينهم، أو `null` لكل من في الخادم
+    return { ...base, type: 'together', asked: Array.isArray(asked) && asked.length && !asked.includes('*') ? asked : null, work: { ref: media.seriesRef ?? null, title: media.title ?? media.label ?? 'عمل', cover: media.cover ?? null, wide: media.backdrop ?? media.banner ?? null, manga: media.kind === 'manga' }, invite: it.row };
   }
   /** تُحسب مرة لكل تغيّر في البيانات. الشاشة تسأل عنها عشرات المرات في الرسمة الواحدة. */
   let held = null;

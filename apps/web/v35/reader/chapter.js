@@ -5,6 +5,7 @@ import { isChapterRead, positionFor, progressFor } from '../reading.js';
 import { sourceRank } from '../works.js';
 import { PRIORITY, chapterLabel, chapterShort, neighbors, nextChapterPlan, readRatio } from '../reader-core.js';
 import { readNetwork } from '../../lib/netpolicy.js';
+import { sourceWords } from '../../lib/source-words.js';
 import { packs } from '../../lib/lettering.js';
 
 const CLOCKS_MS = 60_000;
@@ -348,14 +349,7 @@ export function createReaderChapter($ctx) {
     return d;
   }
 
-  function readableError(error) {
-    const text = String(error?.message ?? error ?? '');
-    const http = text.match(/HTTP (\d{3})/);
-    if (http) return `المصدر ردّ بخطأ (HTTP ${http[1]}).`;
-    if (/timeout|timed out/i.test(text)) return 'المصدر تأخّر في الرد.';
-    if (/Unable to resolve|UnknownHost|network/i.test(text)) return 'لا اتصال بالإنترنت، أو المصدر لا يستجيب.';
-    return text.slice(0, 140) || 'خطأ من المصدر.';
-  }
+  const readableError = (error) => sourceWords(error, 'خطأ من المصدر');
 
   /**
    * صفحة واحدة = تحميل واحد: التمرير والفصل التالي والمراقب يطلبونها معًا. كان كل نداء يفكّها ويضعها وحده، وفشلٌ

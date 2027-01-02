@@ -3,6 +3,7 @@
  * كل صديق له سطر ولو لم تبدأ معه كلامًا. والرسالة التي لم تصل الخادم تظهر من صندوق الصادر في مكانها.
  */
 import { createConversations, directId } from '../../lib/conversations.js';
+import { isDurableArtUrl } from '../../lib/art.js';
 import { withStars } from '../../lib/moment.js';
 import { parse } from '../social-kit.js';
 import { SERVER_ROOM } from './store.js';
@@ -106,23 +107,40 @@ export function createSealedStore({ sync, kit, room, engine = null, known, publi
   /**
    * ما أُرسل لشخص بعينه بطريق الخادم (لقطات المانجا، وترشيح لمن لا مفتاح له بعد): خاص بينكما هناك أصلًا، فمكانه محادثتكما لا المجلس (المالك،
    * 2 يناير 2027). `viaRoom`: تفاعله وحذفه وقراءته من محوّل المجلس.
+   * ودعوة «معًا» مثلها: الخادم لا يرسلها إلا لمن دُعي، وكانت تُرسم في المجلس عند الاثنين. وما كُتب منها في محادثته (postRoom) يكفي مرة واحدة.
    */
+  const peersOf = (m) => (m.type === 'together' ? (m.asked ? (m.from === me() ? m.asked : [m.from]) : null) : m.onlyUs ? [m.from === me() ? m.to : m.to === me() ? m.from : null].filter(Boolean) : null);
+  /** أرموز الغرف المكتوبة في محادثاتي: لا تُفتح إلا رسائل الدقائق التي حول الدعوة، لا محادثات عام كامل. */
+  function writtenRooms(list) {
+    const ats = list.filter((m) => m.type === 'together' && m.asked).map((m) => m.at ?? 0), codes = new Set();
+    if (!ats.length) return codes;
+    const near = (at) => ats.some((x) => Math.abs(x - at) < 10 * 60_000);
+    for (const c of sync.rows('conversations', (x) => mine(x.id))) {
+      for (const r of rowsOf(c.id)) if (r.kind === 'sealed' && !r.deleted && near(r.created_at)) { const m = shape(r); if (m.type === 'together' && m.invite?.code) codes.add(m.invite.code); }
+    }
+    for (const u of kit.friendIds()) for (const e of chat.pending(directId(me(), u))) if (e.content?.t === 'together' && e.content.invite?.code) codes.add(e.content.invite.code);
+    return codes;
+  }
   function byPeer() {
     fresh();
     if (!held.lists.has('peers')) {
-      const peers = new Map(), rest = [];
-      for (const m of room.messages()) {
-        const peer = m.onlyUs ? (m.from === me() ? m.to : m.to === me() ? m.from : null) : null;
-        if (!peer) { rest.push(m); continue; }
-        if (!peers.has(peer)) peers.set(peer, []);
-        peers.get(peer).push({ ...m, conv: directId(me(), peer), onlyUs: false, viaRoom: true });
+      const peers = new Map(), rest = [], all = room.messages(), written = writtenRooms(all);
+      for (const m of all) {
+        const to = peersOf(m);
+        if (!to?.length) { rest.push(m); continue; }
+        if (m.type === 'together' && written.has(m.invite?.code)) continue;
+        for (const peer of to) {
+          if (!peers.has(peer)) peers.set(peer, []);
+          peers.get(peer).push({ ...m, conv: directId(me(), peer), onlyUs: false, viaRoom: true });
+        }
       }
       held.lists.set('peers', { peers, rest });
     }
     return held.lists.get('peers');
   }
   const handed = (conv) => (conv.startsWith('dm:') ? byPeer().peers.get(peerOf(conv)) ?? [] : []);
-  const unseen = (m) => m.from !== me() && !m.deleted && !room.readers(SERVER_ROOM, m).some((r) => r.id === me() && r.seen);
+  // الدعوة بلا إيصال قراءة في الخادم: تُقرأ بقراءة المحادثة نفسها. ومحادثة لم تبدأ بعد يدلّ عليها التنبيه وسطرها، لا عدد لا يُصفَّر
+  const unseen = (m) => m.from !== me() && !m.deleted && (m.type === 'together' ? Boolean(mine(m.conv)) && m.at > readAt(m.conv) : !room.readers(SERVER_ROOM, m).some((r) => r.id === me() && r.seen));
   /** سطر الصديق بكل ما بينكما: المشفر وما جاء بطريق الخادم. */
   function whole(c) {
     const more = handed(c.id);
@@ -160,7 +178,9 @@ export function createSealedStore({ sync, kit, room, engine = null, known, publi
   }
   /** ما تحتاجه اللقطة لتُفتح من مصدرها عند من وصلته محوّلة: صفها في الخادم لا يصله. */
   const frameRow = (r) => (r ? Object.fromEntries(['source_id', 'series_title', 'chapter_label', 'cover_url', 'work_json', 'chapter_json', 'pages_json'].map((k) => [k, r[k] ?? null])) : undefined);
-  const carried = (work) => ({ ref: work.ref, title: work.title, cover: work.cover ?? null, ...(work.at?.label ? { at: work.at } : {}) });
+  /** غلاف لا يُفتح إلا على هذا الجهاز لا يُرسل: عند من وصله يُؤخذ من أعماله باسم العمل. */
+  const shown = (cover) => (isDurableArtUrl(cover) ? cover : null);
+  const carried = (work) => ({ ref: work.ref, title: work.title, cover: shown(work.cover), ...(work.at?.label ? { at: work.at } : {}) });
 
   const store = {
     ...room,
@@ -212,7 +232,13 @@ export function createSealedStore({ sync, kit, room, engine = null, known, publi
     postRoom(ids, { code, media, mode }) {
       for (const id of ids.filter(sealed)) send(id, { type: 'together', body: '', work: { ref: media.seriesRef ?? null, title: media.title ?? 'عمل', cover: media.cover ?? null, wide: media.backdrop ?? media.banner ?? null, manga: media.kind === 'manga' }, invite: { code, media, mode } });
     },
-    rooms: () => [...room.rooms(), ...(on() ? sync.rows('conversations').filter((c) => mine(c.id)).flatMap((c) => messages(c.id)).filter((m) => m.type === 'together' && !m.deleted) : [])],
+    /** كل غرفة في محادثتها: دعوة بينكما لا تُضيء سطر المجلس. */
+    rooms() {
+      if (!on()) return room.rooms();
+      const { rest, peers } = byPeer(), all = new Map();
+      for (const m of [...rest, ...[...peers.values()].flat(), ...sync.rows('conversations').filter((c) => mine(c.id)).flatMap((c) => messages(c.id))]) if (m.type === 'together' && !m.deleted) all.set(`${m.conv}/${m.id}`, m);
+      return [...all.values()];
+    },
     /** نسخة جديدة في كل وجهة: بلا الرد ولا التفاعلات ولا اسم صاحبها. الملف المشفر يُفتح ثم يُقفل لوجهته. */
     async forward(m, targets, note = '') {
       const file = m.media ? await store.bytesOf(m) : null;
