@@ -49,14 +49,15 @@ internal class DeviceLuna(private val key: () -> String?, private val origin: Ht
     }
 
     /**
-     * يبثّ رد OpenAI كما وصل على دفعات كل [FLUSH_MS] (عبور الجسر لكل حرف أغلى من الحرف نفسه). حرف UTF-8 مقطوع بين
-     * قطعتين يُكمل هنا. الحالة 0 = انقطع في وسطه أو أُلغي.
+     * يبثّ رد OpenAI مضغوطًا ([SseSqueeze]) على دفعات: كل [FLUSH_MS] للصفحة التي أمامك، وأبطأ لما بعدها، وأبطأ منهما وأنت تلف. كل دفعة مهمة على
+     * خيط الواجهة، ومن ستة نداءات معًا كانت 150 في الثانية. حرف UTF-8 مقطوع بين قطعتين يُكمل هنا. الحالة 0 = انقطع في وسطه أو أُلغي.
      */
     fun translate(streamId: String, body: JSONObject, emit: (String) -> Unit): Outcome {
         guard(body)
         val k = key() ?: throw Rejected("key_missing")
         val payload = body.toString().toByteArray(Charsets.UTF_8)
         if (payload.size > MAX_BODY) throw Rejected("request_not_allowed")
+        val calm = if (body.optString("service_tier") == "fast") FLUSH_MS else CALM_FLUSH_MS
         val call = http.newCall(Request.Builder().url(url("/v1/responses")).auth(k).post(payload.toRequestBody("application/json".toMediaType())).build())
         if (calls.putIfAbsent(streamId, call) != null) throw Rejected("stream_exists")
         try {
@@ -65,16 +66,17 @@ internal class DeviceLuna(private val key: () -> String?, private val origin: Ht
                 val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPLACE).onUnmappableCharacter(CodingErrorAction.REPLACE)
                 val source = res.body.source()
                 val bytes = ByteBuffer.allocate(16 * 1024); val chars = CharBuffer.allocate(16 * 1024 + 8)
-                val out = StringBuilder(); var last = 0L
-                fun flush() { if (out.isNotEmpty()) { emit(out.toString()); out.setLength(0) }; last = System.nanoTime() }
+                val out = SseSqueeze(); var last = 0L
+                fun flush(end: Boolean = false) { out.take(end).let { if (it.isNotEmpty()) emit(it) }; last = System.nanoTime() }
                 while (true) {
                     val n = source.read(bytes)
                     bytes.flip(); decoder.decode(bytes, chars, n < 0); bytes.compact()
                     if (n < 0) decoder.flush(chars)
-                    chars.flip(); out.append(chars); chars.clear()
+                    chars.flip(); out.push(chars.toString()); chars.clear()
+                    val every = if (Ort.motion.active) maxOf(calm, MOVING_FLUSH_MS) else calm
                     // ما بعده في المخزن: تُجمع؛ وإلا فالشبكة ساكنة فيُرسل ما عندنا فورًا إن مضت المهلة
-                    if (n < 0 || System.nanoTime() - last >= FLUSH_MS * 1_000_000L) flush()
-                    else if (source.buffer.size == 0L) { Thread.sleep(maxOf(1L, FLUSH_MS - (System.nanoTime() - last) / 1_000_000L)); flush() }
+                    if (n < 0 || System.nanoTime() - last >= every * 1_000_000L) flush(n < 0)
+                    else if (source.buffer.size == 0L) { Thread.sleep(maxOf(1L, every - (System.nanoTime() - last) / 1_000_000L)); flush() }
                     if (n < 0) return Outcome(200)
                 }
             }
@@ -91,6 +93,8 @@ internal class DeviceLuna(private val key: () -> String?, private val origin: Ht
         const val MAX_BODY = 6 * 1024 * 1024
         const val MAX_TOKENS = 24_000
         private const val FLUSH_MS = 40L
+        private const val CALM_FLUSH_MS = 160L
+        private const val MOVING_FLUSH_MS = 250L
         private val ALLOWED = setOf("model", "store", "stream", "instructions", "input", "text", "reasoning", "max_output_tokens", "service_tier", "prompt_cache_key", "prompt_cache_options", "prompt_cache_retention", "safety_identifier", "metadata", "truncation", "stream_options")
 
         private val TIERS = setOf<Any?>("auto", "default", "flex", "fast")

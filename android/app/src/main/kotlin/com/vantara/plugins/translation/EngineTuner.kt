@@ -34,7 +34,11 @@ internal class EngineTuner(private val file: File?, private val candidates: List
         const val MARGIN = 0.10
         private const val VERSION = "ort1.20-a"
 
+        private val alone = ThreadLocal<Boolean>()
+        /** كاشف يعمل بجانب كاشفات أخرى: خيط واحد بلا تجربة ([InferenceLanes]). الأول وحده يجرّب خيوطه، وهو للصفحة التي أمامك. */
+        fun <T> singleThread(make: () -> T): T { alone.set(true); try { return make() } finally { alone.remove() } }
+
         /** جهاز بأقل من ستة أنوية لا يُجرَّب عليه أكثر من الحالي. */
-        fun detector(model: File) = EngineTuner(File(model.parentFile, "engine-detect"), if (Runtime.getRuntime().availableProcessors() >= 6) listOf(2, 3, 4) else listOf(2))
+        fun detector(model: File) = if (alone.get() == true) EngineTuner(null, listOf(1)) else EngineTuner(File(model.parentFile, "engine-detect"), if (Runtime.getRuntime().availableProcessors() >= 6) listOf(2, 3, 4) else listOf(2))
     }
 }

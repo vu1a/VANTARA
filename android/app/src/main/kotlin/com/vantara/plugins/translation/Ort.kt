@@ -22,7 +22,12 @@ object Ort {
      * إعداد المحرك: خيوط ONNX Runtime، وخيوط XNNPACK (0 = بلاه)، وهل تدور الخيوط
      * الفارغة. «قِس إعدادات المحرك» يقارنها على الجوال نفسه (الزمن والناتج).
      */
-    data class Engine(val name: String, val ortThreads: Int, val xnnThreads: Int, val spin: Boolean = true, val nnapi: Boolean = false)
+    data class Engine(val name: String, val ortThreads: Int, val xnnThreads: Int, val spin: Boolean = true, val nnapi: Boolean = false,
+        /**
+         * المحرك يحتفظ بذاكرة النداء بعده لنداء يليه. الكاشف لا يحتاجها: قيس ثلاثة معًا 666MB بها و257MB بلاها، والزمن واحد (112 و108مث)، فثلاثة كاشفات
+         * الآن بذاكرة واحد قبلها.
+         */
+        val arena: Boolean = !name.startsWith("detector"))
 
     // XNNPACK owns the heavy intra-op pool. A second 4-thread ORT pool on the
     // same session multiplied runnable workers and amplified S23 contention.
@@ -38,7 +43,11 @@ object Ort {
     val DYNAMIC = Engine("dynamic-cpu", 4, 0, spin = false)
     /** قراءة سطر في المرحلة السريعة: خيط واحد للجلسة، والتوازي بين الأسطر ([QuickReader.PARALLEL]). */
     val QUICK_LINE = Engine("quick-line", 1, 0, spin = false)
-    private val lanes = InferenceLanes()
+    /** كاشفات تعمل معًا، كلٌّ بخيط. يبقى للواجهة نواتان كبيرتان على الأقل، وجوال صغير يبقى على واحد كما كان. */
+    val DETECTORS = Integer.getInteger("vantara.detectors") ?: detectorsFor(Runtime.getRuntime().availableProcessors()) // الخاصية لمقاييس الحاسوب (tools/translation/jvm)
+    fun detectorsFor(cores: Int) = when { cores >= 8 -> 3; cores >= 6 -> 2; else -> 1 }
+    internal val motion = Motion()
+    private val lanes = InferenceLanes(DETECTORS, motion)
 
     /** دور القراءة لمجموعة نداءات صغيرة معًا (أسطر صفحة واحدة): دور واحد بأولوية الصفحة بدل دور لكل سطر. */
     fun <T> reading(block: () -> T): T = lanes.run(InferenceWork.READ, budget.get(), block)
@@ -51,12 +60,14 @@ object Ort {
     fun open(model: ByteArray, engine: Engine): OrtSession = open(engine) { opts -> env.createSession(model, opts) }
 
     private fun open(e: Engine, create: (OrtSession.SessionOptions) -> OrtSession): OrtSession {
+        QuietThreads.enter() // خيوط الجلسة ترث أولوية من فتحها
         return OrtSession.SessionOptions().use { opts ->
         opts.setIntraOpNumThreads(e.ortThreads)
         opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         // أرقام دون الطبيعية: كبّلت CTD على صفحات أبيض وأسود ×28 على x86 (60 ث ← 2.1 ث، والناتج نفسه). على ARM لم يُقس.
         opts.addConfigEntry("session.set_denormal_as_zero", "1")
         if (!e.spin) opts.addConfigEntry("session.intra_op.allow_spinning", "0")
+        if (!e.arena) opts.setCPUArenaAllocator(false)
         if (e.nnapi) opts.addNnapi()
         if (!e.nnapi && e.xnnThreads > 0) runCatching { opts.addXnnpack(mapOf("intra_op_num_threads" to e.xnnThreads.toString())) }
         create(opts)
@@ -101,8 +112,10 @@ object Ort {
     }
 
     /** مصفوفة NCHW عائمة → موتّر. */
-    fun tensor(data: FloatArray, vararg shape: Long): OnnxTensor =
-        OnnxTensor.createTensor(env, FloatBuffer.wrap(data), shape)
+    fun tensor(data: FloatArray, vararg shape: Long): OnnxTensor {
+        QuietThreads.enter() // كل نداء نموذج يبدأ من هنا: خيوط قراءة الأسطر لها مجمعها ([QuickReader])
+        return OnnxTensor.createTensor(env, FloatBuffer.wrap(data), shape)
+    }
 
     fun tensor(data: LongArray, vararg shape: Long): OnnxTensor =
         OnnxTensor.createTensor(env, java.nio.LongBuffer.wrap(data), shape)
@@ -171,23 +184,25 @@ class RgbImage(val width: Int, val height: Int, val data: ByteArray) {
         val out = ByteArray(w * h * 3)
         val sx = width.toFloat() / w
         val sy = height.toFloat() / h
+        // مواضع الأعمدة وأوزانها مرة للصورة لا مرة لكل بكسل. الحساب نفسه بترتيبه، فالبايتات نفسها (ResizeTest)
+        val left = IntArray(w); val right = IntArray(w); val share = FloatArray(w)
+        for (x in 0 until w) {
+            val fx = (x + 0.5f) * sx - 0.5f
+            val x0 = fx.toInt().coerceIn(0, width - 1)
+            left[x] = x0 * 3; right[x] = (x0 + 1).coerceAtMost(width - 1) * 3
+            share[x] = (fx - x0).coerceIn(0f, 1f)
+        }
+        val from = data; var o = 0
         for (y in 0 until h) {
             val fy = (y + 0.5f) * sy - 0.5f
             val y0 = fy.toInt().coerceIn(0, height - 1)
-            val y1 = (y0 + 1).coerceAtMost(height - 1)
-            val wy = (fy - y0).coerceIn(0f, 1f)
+            val up = y0 * width * 3; val down = (y0 + 1).coerceAtMost(height - 1) * width * 3
+            val wy = (fy - y0).coerceIn(0f, 1f); val vy = 1 - wy
             for (x in 0 until w) {
-                val fx = (x + 0.5f) * sx - 0.5f
-                val x0 = fx.toInt().coerceIn(0, width - 1)
-                val x1 = (x0 + 1).coerceAtMost(width - 1)
-                val wx = (fx - x0).coerceIn(0f, 1f)
+                val wx = share[x]; val vx = 1 - wx; val ul = up + left[x]; val ur = up + right[x]; val dl = down + left[x]; val dr = down + right[x]
                 for (c in 0 until 3) {
-                    val a = data[(y0 * width + x0) * 3 + c].toInt() and 0xff
-                    val b = data[(y0 * width + x1) * 3 + c].toInt() and 0xff
-                    val cc = data[(y1 * width + x0) * 3 + c].toInt() and 0xff
-                    val d = data[(y1 * width + x1) * 3 + c].toInt() and 0xff
-                    val v = (a * (1 - wx) + b * wx) * (1 - wy) + (cc * (1 - wx) + d * wx) * wy
-                    out[(y * w + x) * 3 + c] = (v + 0.5f).toInt().coerceIn(0, 255).toByte()
+                    val v = ((from[ul + c].toInt() and 0xff) * vx + (from[ur + c].toInt() and 0xff) * wx) * vy + ((from[dl + c].toInt() and 0xff) * vx + (from[dr + c].toInt() and 0xff) * wx) * wy
+                    out[o++] = (v + 0.5f).toInt().coerceIn(0, 255).toByte()
                 }
             }
         }

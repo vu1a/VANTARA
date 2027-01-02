@@ -27,6 +27,9 @@ class Perf {
         counts[name] = (counts[name] ?: 0) + n
     }
 
+    /** عمل قُسم على خيوط، لكل خيط قياسه: يُجمع بعد أن تنتهي كلها. */
+    fun merge(other: Perf) { other.nanos.forEach { (k, v) -> add(k, v) }; other.counts.forEach { (k, v) -> if (k == "detectThreads") counts[k] = v else count(k, v) } }
+
     /** المراحل بالمللي ثانية (منزلة عشرية واحدة). */
     fun millis(): Map<String, Double> = nanos.mapValues { Math.round(it.value / 100_000.0) / 10.0 }
 }

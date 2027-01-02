@@ -25,7 +25,10 @@ import java.util.concurrent.TimeUnit
  * الترجمة على الجوال — الجسر إلى JavaScript (`lib/translation-native.js`).
  *
  *   models / downloadModels (+ أحداث modelsProgress) / cancelDownload / removeModels
- *   quickPage({ path, thumbnail? }) → { pageHash, width, height, textless, coverageUnknown, regions, thumbnail, perf }  كشف وقراءة فقط
+ *   quickPage({ path, thumbnail?, doubt?, part? }) → { pageHash, width, height, textless, coverageUnknown, regions, thumbnail, perf }  كشف وقراءة فقط
+ *     `part`: شريط طويل يرجع بأول ما فيه كلام ومعه `more: true`، والنداء التالي بلا `part` يرجع به كاملًا. `doubt`: مصغّرة إن كانت قراءة أقل ثقة منه
+ *   motion({ moving })  القارئ يلف الآن: الثقيل ينتظر والكشف يخف ([Motion])
+ *   frames() → { refreshHz, maxHz, powerSave, thermal, translating, quiet, … }  إطارات اللف فعلًا ([FrameWatch])، Debug وحده
  *     منطقة `needsEyes` لم يثق الجهاز بقراءتها (أي لغة): `crop` رقم مقصوصتها في `sheet`، وLuna تقرؤها وتترجمها
  *   quickSeam({ above:{path}, below:{path}, apart? }) → { changed, above, below, shared }  فقاعة مقطوعة بين صورتين
  *   quickEyes({ path, ids?, at? }) → { regions, sheet }  مقصوصات مناطق بعينها، أو ما تحت الإصبع
@@ -42,9 +45,10 @@ import java.util.concurrent.TimeUnit
  */
 @CapacitorPlugin(name = "Translation")
 class TranslationPlugin : Plugin() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** خيوط الترجمة وحدها، بأولوية دون الواجهة ([QuietThreads]). كانت على مجمع التطبيق المشترك وبأولويته. */
+    private val scope = CoroutineScope(SupervisorJob() + QuietThreads.dispatcher(QUICK_PARALLEL + 4, "translation"))
     private val renderGate = PriorityGate()
-    /** صفحتان سريعتان معًا: كشف هذه بجانب قراءة تلك. القفل بين النماذج نفسها في [InferenceLanes]. */
+    /** صفحات (أو شرائح شريط) تُقرأ معًا: كاشف لكلٍّ، وواحدة تُقرأ أسطرها. القفل بين النماذج نفسها في [InferenceLanes]. */
     private val quickGate = PriorityGate(QUICK_PARALLEL)
     // Render OCR is confirmation only; it must not queue behind CTD/BubbleSeg.
     // JS admission already prevents two foreground native stages from overlapping.
@@ -104,6 +108,7 @@ class TranslationPlugin : Plugin() {
     private val store by lazy { ModelStore(context) }
     /** Separate probe pipeline/session; ORT DETECT still shares the global compute lane with HEAVY. */
     private val probePipeline by lazy { Pipeline(context, store,InferenceWork.CONFIRM) }
+    private val reads by lazy { PageReads(scope, quickGate, probePipeline) }
     // في مجلد الملفات لا الكاش: «تحسين الجهاز» في سامسونج يفرغ الكاش، فتعود الصفحات إنجليزية
     // وتُترجم من جديد. الحجم مسقوف في [Pipeline.publish]
     private val outDir by lazy { File(context.filesDir, "translated-pages") }
@@ -131,6 +136,7 @@ class TranslationPlugin : Plugin() {
      */
     override fun handleOnDestroy() {
         TranslationJobService.stop(context)
+        frameWatch?.close()
         deviceLuna.cancelAll()
         scope.launch { unloadAll() }
         super.handleOnDestroy()
@@ -177,10 +183,6 @@ class TranslationPlugin : Plugin() {
         }
     }
 
-    /**
-     * المرحلة السريعة: كشف وقراءة، ومعها مكان العربي ولونه وأسلوبه. تُفك الصفحة قبل دور المعالج، فصفحتان معًا
-     * ([QUICK_PARALLEL]) تُبقيان النموذج مشغولًا بلا تزاحم. النتيجة تبقى هنا ليبني عليها renderPage.
-     */
     /** القارئ يُفتح أو صفحة عمل تُترجم: المحرك والاتصال يجهزان بينما تصل قائمة الصفحات. ما تعذّر هنا يقوله أول طلب حقيقي. */
     @PluginMethod
     fun warmUp(call: PluginCall) {
@@ -188,6 +190,10 @@ class TranslationPlugin : Plugin() {
         scope.launch { val perf = Perf(); runCatching { quickGate.run(PriorityGate.BACKGROUND, perf) { probePipeline.warm(perf) } }; call.resolve(JSObject().put("loadMs", perf.millis()["load"] ?: 0.0)) }
     }
 
+    /**
+     * المرحلة السريعة: كشف وقراءة، ومعها مكان العربي ولونه وأسلوبه. تُفك الصفحة قبل دور المعالج، فلا ينتظر نموذج فكّ صورة. النتيجة تبقى هنا
+     * ليبني عليها renderPage.
+     */
     @PluginMethod
     fun quickPage(call: PluginCall) {
         val path = call.getString("path") ?: return call.reject("path required")
@@ -197,9 +203,14 @@ class TranslationPlugin : Plugin() {
                 require(file.exists()) { "page file missing" }
                 val perf = Perf()
                 val thermalWait = coolDown(perf)
-                val page = quickly(file, perf, pageOf(call))
-                val thumb = if (call.getBoolean("thumbnail", true) == true && !page.textless) perf.time("thumbnail") { probePipeline.thumbnail(file) } else ""
-                call.resolve(JSObject.fromJSONObject(page.json(::sheetJpeg)).put("thumbnail", thumb).put("perf", perfJs(perf, thermalWait).put("quickParallel", QUICK_PARALLEL)))
+                val reading = reads.of(file, perf, pageOf(call), high(call))
+                val page = if (call.getBoolean("part", false) == true) reading.start.await() else reading.whole.await()
+                val more = !page.whole
+                val doubt = call.getFloat("doubt") ?: 0f
+                val wanted = !page.page.textless && !more && (call.getBoolean("thumbnail", true) == true || page.page.regions.any { it.confidence < doubt })
+                val thumb = if (wanted) perf.time("thumbnail") { reading.opened?.let { probePipeline.thumbnail(it) }?.ifEmpty { null } ?: probePipeline.thumbnail(file) } else ""
+                call.resolve(JSObject.fromJSONObject(page.page.json(::sheetJpeg)).put("thumbnail", thumb).apply { if (more) put("more", true) }
+                    .put("perf", perfJs(perf, thermalWait).put("quickParallel", QUICK_PARALLEL).put("detectors", Ort.DETECTORS)))
             } catch (t: Throwable) {
                 call.reject(t.message ?: "quick failed", t.javaClass.simpleName)
             }
@@ -254,10 +265,22 @@ class TranslationPlugin : Plugin() {
         return java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it); bmp.recycle() }.toByteArray()
     }
 
-    private suspend fun quickly(file: File, perf: Perf, page: PriorityGate.Page?): QuickPage {
-        val opened = probePipeline.open(file, perf)
-        return opened.cached ?: quickGate.run(PriorityGate.DETECT, perf, page) { probePipeline.quick(opened, perf) }
+    private suspend fun quickly(file: File, perf: Perf, page: PriorityGate.Page?): QuickPage = reads.of(file, perf, page, false).whole.await().page
+
+    // ── اللف والإطارات ──
+
+    private val frameWatch by lazy { if (com.vantara.app.BuildConfig.DEBUG) FrameWatch({ activity }) { quickGate.isBusy() || renderGate.isBusy() } else null }
+
+    @PluginMethod
+    fun motion(call: PluginCall) {
+        val moving = call.getBoolean("moving", false) == true
+        Ort.motion.set(moving)
+        frameWatch?.moving(moving)
+        call.resolve()
     }
+
+    @PluginMethod
+    fun frames(call: PluginCall) { call.resolve(frameWatch?.json() ?: JSObject()) }
 
     /**
      * القراءة الثانية لصفحة تعثرت سريعتها أو لم يكتمل رسمها ([Pipeline.deepen]). الشكل والمعرّفات كما في [quickPage]،
@@ -530,5 +553,5 @@ class TranslationPlugin : Plugin() {
 private val modelWork = kotlinx.coroutines.sync.Mutex()
 private const val STAGE_MAX_BYTES = 40 * 1024 * 1024
 private const val STAGE_KEEP = 240
-/** صفحتان: واحدة على النموذج وأخرى تُقرأ وتُفك. */
-private const val QUICK_PARALLEL = 2
+/** كاشف لكل صفحة، وواحدة معها تُقرأ أسطرها أو تُفك. جوال بأقل من ستة أنوية: اثنتان كما كان. */
+private val QUICK_PARALLEL = Ort.DETECTORS + 1

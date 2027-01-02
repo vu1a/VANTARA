@@ -155,7 +155,8 @@ class ByteMask(val width: Int, val height: Int, val data: ByteArray = ByteArray(
     fun components(eight: Boolean = true): Pair<IntArray, List<Component>> {
         val labels = IntArray(width * height)
         val out = ArrayList<Component>()
-        val queue = ArrayDeque<Int>()
+        // طابور أرقام مجرّدة، كل بكسل يدخله مرة: كان يغلّف كل بكسل حبر في كائن، فيعمل جامع الذاكرة مع كل صفحة
+        var queue = IntArray(1024)
         var next = 0
         // البحث عن بدايات المكوّنات داخل الحدود وحدها (خارجها لا بكسل مضاء)؛ الترتيب نفسه
         val win = scanWindow() ?: return labels to out
@@ -165,9 +166,10 @@ class ByteMask(val width: Int, val height: Int, val data: ByteArray = ByteArray(
             next++
             var x0 = width; var y0 = height; var x1 = -1; var y1 = -1; var area = 0
             labels[start] = next
-            queue.add(start)
-            while (queue.isNotEmpty()) {
-                val p = queue.poll()
+            var head = 0; var tail = 1
+            queue[0] = start
+            while (head < tail) {
+                val p = queue[head++]
                 val x = p % width
                 val y = p / width
                 area++
@@ -180,7 +182,8 @@ class ByteMask(val width: Int, val height: Int, val data: ByteArray = ByteArray(
                     val q = ny * width + nx
                     if (data[q].toInt() != 0 && labels[q] == 0) {
                         labels[q] = next
-                        queue.add(q)
+                        if (tail == queue.size) queue = queue.copyOf(tail * 2)
+                        queue[tail++] = q
                     }
                 }
             }
